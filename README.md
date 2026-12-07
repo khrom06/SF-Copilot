@@ -7,6 +7,7 @@ the same delay — and proposes the automation, with the evidence. Nothing real 
 No cloud, no AI model, no data leaving the house: plain statistics in your browser, on the history Home Assistant already keeps.
 
 <p align="center"><img src="assets/copilot.webp" alt="SF Copilot: three habits found, a dry run, then the automation created after the dry run" width="420"></p>
+<p align="center"><sub>Invented house, fake history. <a href="https://khrom06.github.io/SF-Copilot/">Try it in your browser</a>: a stand-in Home Assistant keeps what you create in memory, nothing is written anywhere.</sub></p>
 
 ```yaml
 type: custom:sf-copilot-card

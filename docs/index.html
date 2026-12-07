@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SF Copilot — live demo (fake data)</title>
+<style>body{margin:0;padding:24px;background:#0a1220;font-family:system-ui,sans-serif;color:#cfefff}
+h1{font:700 14px Orbitron,sans-serif;letter-spacing:.2em;color:#00e5ff} p{max-width:760px;color:#9fb8cc;line-height:1.5}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px;max-width:1000px}
+.l{background:#e9f1f8;padding:14px;border-radius:14px}</style>
+<h1>SF COPILOT · DEMO WITH FAKE DATA</h1>
+<p>An invented house ("Alex"): 21 days of made-up history. Nothing here is real, and nothing is written anywhere: the "Home Assistant" below is a stand-in that keeps what you create in memory. Try a dry run on a proposal.</p>
+<div class="g" id="g"></div>
+<script>class FakeIcon extends HTMLElement {} customElements.define("ha-icon", FakeIcon);</script>
+<script src="sf-copilot.js"></script>
+<script>
+const DAY = 86400000, MIN = 60000, NOW = Date.now(), USER = "u-alex", SYS = "u-service";
+let seed = 7; const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+const day = (k) => { const d = new Date(NOW); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - k); return d.getTime(); };
+const isWe = (t) => [0, 6].includes(new Date(t).getDay());
+// 21 days of history: the desk lamp turned on by Alex around 19:20 on weekdays, the hall light after the door opens, the screensaver
+// that flips every 30 s (noise), the heating switched by Node-RED (a service account), a lamp that comes back online (no context).
+function history() {
+  const L = [], push = (e, s, t, ctx) => L.push({ entity_id: e, state: s, when: t / 1000, ...(ctx || {}) }), me = { context_user_id: USER, context_event_type: "call_service", context_domain: "light" };
+  for (let k = 1; k <= 21; k++) {
+    const d = day(k);
+    push("light.desk", "off", d + 2 * 3600000, { context_event_type: "automation_triggered", context_domain: "automation" });
+    if (!isWe(d) && k % 6 !== 0) push("light.desk", "on", d + (19 * 60 + 20 + Math.round(rnd() * 16 - 8)) * MIN, me);
+    const t = d + (17 * 60 + Math.round(rnd() * 200)) * MIN; push("binary_sensor.door", "on", t); push("binary_sensor.door", "off", t + 30000);
+    push("light.hall", "off", d + 3600000, { context_event_type: "automation_triggered", context_domain: "automation" }); if (k % 9 !== 0) push("light.hall", "on", t + 20000 + Math.round(rnd() * 20000), me);
+    push("switch.heat", "on", d + 6 * 3600000, { context_user_id: SYS, context_event_type: "call_service", context_domain: "switch" }); push("switch.heat", "off", d + 8 * 3600000, { context_user_id: SYS, context_event_type: "call_service", context_domain: "switch" });
+    push("light.flaky", "off", d + 21 * 3600000); push("light.flaky", "on", d + 21 * 3600000 + 60000);
+  }
+  for (let t = NOW - 21 * DAY; t < NOW; t += 30000) push("switch.screensaver", (t / 30000) % 2 ? "on" : "off", t);
+  return L;
+}
+const HIST = history();
+const S = (state, attrs = {}) => ({ state, attributes: attrs, last_changed: new Date(NOW - 3600000).toISOString() });
+function makeHass(opts = {}) {
+  const states = { "light.desk": S("off", { friendly_name: opts.evilName || "Desk lamp" }), "light.hall": S("off", { friendly_name: "Hall light" }), "binary_sensor.door": S("off", { friendly_name: "Front door", device_class: "door" }),
+    "switch.heat": S("off", { friendly_name: "Heating" }), "light.flaky": S("on", { friendly_name: "Flaky lamp" }), "switch.screensaver": S("on", { friendly_name: "Screensaver" }),
+    "person.alex": S("home", { user_id: USER, friendly_name: "Alex" }), "sensor.temp": S("20", { unit_of_measurement: "°C" }), ...(opts.extra || {}) };
+  for (const [id, s] of Object.entries(states)) s.entity_id = id;
+  const log = { ws: [], api: [], get: [], configs: opts.configs || {}, userData: opts.userData || null };
+  const h = { states, entities: {}, locale: { language: opts.lang || "en" }, language: opts.lang || "en", user: "user" in opts ? opts.user : { id: USER, is_admin: opts.admin !== false }, themes: { darkMode: true },
+    config: { latitude: 44.84, longitude: -0.58 }, __log: log,
+    callWS: async (m) => { log.ws.push(m);
+      if (opts.wsFail) throw new Error("logbook down");
+      if (m.type === "logbook/get_events") { const a = Date.parse(m.start_time) / 1000, b = Date.parse(m.end_time) / 1000, ids = new Set(m.entity_ids); return HIST.filter((x) => ids.has(x.entity_id) && x.when >= a && x.when <= b); }
+      if (m.type === "search/related") { if (opts.relatedFails) throw new Error("not allowed"); return { automation: (opts.related || {})[m.item_id] || [] }; }
+      if (m.type === "frontend/get_user_data") return { value: log.userData };
+      if (m.type === "frontend/set_user_data") { log.userData = m.value; return null; }
+      throw new Error("unknown " + m.type); },
+    // fake automation config API: GET reads, POST writes, DELETE removes; `serverRefuses` = the server answers 401 to a non-administrator whatever the card does
+    callApi: async (method, path, body) => { const id = path.replace(/^config\/automation\/config\//, "");
+      if (opts.serverRefuses) { (method === "GET" ? log.get : log.api).push({ method, path, body, refused: true }); throw { status_code: 401, body: { message: "Unauthorized" } }; }
+      if (method === "GET") { log.get.push(path); if (!(id in log.configs)) throw { status_code: 404, body: { message: "Resource not found" } }; return log.configs[id]; }
+      log.api.push({ method, path, body }); if (opts.apiFail) { const e = new Error("forbidden"); throw e; }
+      if (method === "POST") log.configs[id] = body; if (method === "DELETE") delete log.configs[id]; return { result: "ok" }; } };
+  return h;
+}
+
+const mk = (cfg, light) => { const w = document.createElement("div"); if (light) w.className = "l"; const el = document.createElement("sf-copilot-card"); w.appendChild(el); el.setConfig(cfg); const h = makeHass(); h.themes = { darkMode: !light }; document.getElementById("g").appendChild(w); el.hass = h; };
+mk({}); mk({ theme: "light" }, true);
+</script></html>
