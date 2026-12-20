@@ -1,5 +1,9 @@
 # SF Copilot
 
+**A Home Assistant dashboard card for anyone who does the same small things by hand every day: it finds those habits in your history and proposes the matching automations.** Nothing to configure to start (add the card, that is all); the few options are in the **visual editor**, YAML works too.
+
+[![HACS Default](https://img.shields.io/badge/HACS-default-41BDF5.svg)](https://hacs.xyz) [![Live demo](https://img.shields.io/badge/live-demo-00e5ff)](https://khrom06.github.io/SF-Copilot/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=khrom06&repository=SF-Copilot&category=dashboard)
+
 **Your home already knows what you want automated: you do it by hand every day.** SF Copilot reads Home Assistant's own history, finds the
 things you keep doing yourself — the same light at the same time, the same switch after the same door, the same appliance turned off after
 the same delay — and proposes the automation, with the evidence. Nothing real is created before a **dry run** has run for a week.
@@ -12,6 +16,8 @@ No cloud, no AI model, no data leaving the house: plain statistics in your brows
 ```yaml
 type: custom:sf-copilot-card
 ```
+
+That one line is a complete configuration: every option below has a default.
 
 ## Why
 
@@ -128,11 +134,13 @@ class looks like a shutter, and `open_cover` would then allow it. Add such entit
 
 ## Options
 
+Most options are in the **visual editor** (card → ⋮ → Edit): days of history, proposals shown, days of dry run, entities never to propose, "physical" changes, theme. `allow` and `require_trial` are **YAML only, on purpose**: they relax the safety rules, so they stay a conscious act (the editor keeps them untouched when they are there, and never loses a key it does not show).
+
 ```yaml
 type: custom:sf-copilot-card
 days: 21            # history analysed, 7 to 60
 max: 8              # proposals shown
-exclude:            # never proposed
+exclude:            # never proposed (an id that does not exist is reported on the card)
   - light.night_light
 physical: false     # true: changes with no context count as manual actions
 trial_days: 7       # days a dry run must have run before it can become real, 1 to 30
@@ -143,24 +151,60 @@ theme: auto         # dark | light | auto
 
 ## Installation
 
-**With HACS** (recommended): HACS → ⋮ → *Custom repositories* → add `https://github.com/khrom06/SF-Copilot`, type **Dashboard** → download
-**SF Copilot** → reload the page. HACS adds the resource for you.
+### Marketplace (Home Assistant 2026.11 and later) or HACS
 
-**By hand:** copy `dist/sf-copilot.js` to `/config/www/sf-copilot/`, add the resource `/local/sf-copilot/sf-copilot.js` (JavaScript
-module) in Settings → Dashboards → Resources.
+> On a Home Assistant older than 2026.11 there is no Marketplace: install **HACS** first (see [hacs.xyz](https://hacs.xyz)), then follow the same steps.
 
-Then add the card:
+SF Copilot is in the default catalogue, so there is nothing to add by hand:
+
+1. Open **Marketplace** (or **HACS** on older versions).
+2. Search for **SF Copilot** and click **Download**.
+3. **Reload your browser** (hard refresh, or close and reopen the Home Assistant app). Home Assistant loads the card for you.
+
+[![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=khrom06&repository=SF-Copilot&category=dashboard)
+
+If your dashboards are in YAML mode, add the resource yourself (the exact URL is shown in **Settings → Dashboards → ⋮ → Resources** once installed):
 
 ```yaml
-type: custom:sf-copilot-card
+resources:
+  - url: /hacsfiles/SF-Copilot/sf-copilot.js
+    type: module
 ```
 
-Requires Home Assistant with the recorder and logbook (on by default). French and English.
+<details><summary>Cannot find it in the Marketplace or HACS (older version, or not in your catalogue yet)? Add it as a custom repository</summary>
+
+Marketplace / HACS → ⋮ → *Custom repositories* → `https://github.com/khrom06/SF-Copilot`, category **Dashboard**, then search for it and download as above.
+
+</details>
+
+<details><summary>Manual install</summary>
+
+Copy `dist/sf-copilot.js` to `/config/www/sf-copilot/`, then **Settings → Dashboards → ⋮ → Resources → Add resource**: URL `/local/sf-copilot/sf-copilot.js`, type **JavaScript module**. Reload your browser.
+
+</details>
+
+Then edit a dashboard → **Add card** → search for **SF Copilot**.
+
+Requires Home Assistant with the recorder and logbook (on by default). To create automations the signed-in user must be an administrator; other users can read the proposals.
+
+**Languages:** English and French. Any other Home Assistant language shows English. Both translations were written by Claude (an AI), not by professional translators, and may contain mistakes: corrections are welcome as issues or pull requests.
+
+**Names:** entities are shown with the name Home Assistant itself shows (`hass.formatEntityName`, Home Assistant 2026.4 and later, so it follows the "device + entity" naming of 2026.11), then the `friendly_name` attribute on older versions, then the readable part of the entity id.
+
+## Troubleshooting
+
+* **"Custom element doesn't exist: sf-copilot-card"**: the file is not loaded. Check **Settings → Dashboards → ⋮ → Resources** for an `sf-copilot.js` entry of type *JavaScript module* (the Marketplace / HACS adds it for you, except on YAML-mode dashboards: see above), then hard-refresh the browser. Open the file's URL in a browser tab: it must show JavaScript, not a "404".
+* **Still the old version after an update:** hard-refresh (Ctrl+Shift+R). In the mobile app: **Settings → Companion app → Debugging → Reset frontend cache** (the label can vary with the app version). The browser console prints `SF-COPILOT v…` when the file loads, and warns if two copies are loaded.
+* **No buttons, only proposals:** your Home Assistant user is not an administrator (or Home Assistant did not say). Creating automations needs an administrator.
+* **"No habit regular enough…" or a warning about people:** link each person to their account (**Settings → People**), otherwise nothing you do counts as a human action. The "Detection: … human · … automatic · … physical" line explains how the changes were classified.
+* **"Entity not found: …"** under the card: an entity id in `exclude` does not exist (typo, renamed or deleted entity), so it is not excluded. Fix it in the visual editor.
+* **"Could not read the history":** the recorder or the logbook is off, or Home Assistant is still starting. Press *Retry*.
+* Cards come from the community: Home Assistant does not test or support them. Report problems [here](https://github.com/khrom06/SF-Copilot/issues).
 
 ## Development
 
 ```bash
-./test/run.sh                  # build check, reliability rules, engine tests in 5 time zones, card tests in headless Chrome
+./test/run.sh                  # build check, reliability rules (incl. colour contrast), engine tests in 5 time zones, card tests in headless Chrome
 ./test/server-permissions.sh   # live: Home Assistant refuses a non-administrator (needs your URL and a non-admin token)
 ```
 

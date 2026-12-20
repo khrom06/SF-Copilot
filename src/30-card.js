@@ -26,7 +26,8 @@ class SfCopilotCard extends HTMLElement {
     const n = (v, d, lo, hi) => { const x = Number(v); return isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : d; };
     this._config = { days: n(config.days, 21, 7, 60), max: n(config.max, 8, 1, 30), physical: config.physical === true, trial_days: n(config.trial_days, 7, 1, 30), require_trial: config.require_trial !== false,
       allow: (Array.isArray(config.allow) ? config.allow : []).filter((x) => SFCP_ALLOW.includes(x)), theme: ["dark", "light", "auto"].includes(config.theme) ? config.theme : "auto",
-      exclude: (Array.isArray(config.exclude) ? config.exclude : config.exclude ? [config.exclude] : []).filter((x) => typeof x === "string" && SFCP_SEL.test(x)) };
+      exclude: (Array.isArray(config.exclude) ? config.exclude : config.exclude ? [config.exclude] : []).filter((x) => typeof x === "string" && SFCP_SEL.test(x)),
+      excludeAsked: (Array.isArray(config.exclude) ? config.exclude : config.exclude ? [config.exclude] : []).filter((x) => typeof x === "string" && x.trim()).slice(0, 50) };   // as written, to say when an entity of the list does not exist
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._res = null; this._err = null; this._render();
     if (this._hass && this.isConnected) this._scan();
@@ -44,12 +45,21 @@ class SfCopilotCard extends HTMLElement {
   disconnectedCallback() { if (this._armT) { clearTimeout(this._armT); this._armT = null; } this._armed = null; }
   getCardSize() { return 6; }
   getGridOptions() { return { columns: 12, rows: "auto", min_columns: 6 }; }
-  static getStubConfig() { return { days: 21 }; }
+  // Every option has a default and the card needs no entity: the one-line configuration `type: custom:sf-copilot-card` is complete, so the stub adds nothing.
+  static getStubConfig() { return {}; }
 
   get _lang() { const h = this._hass, l = String((h && ((h.locale && h.locale.language) || h.language)) || "en").slice(0, 2); return l in SFCP_T ? l : "en"; }
   _t(k, v) { return sfcpTr(this._lang, k, v); }
   _esc(v) { return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-  _name(id) { const s = this._hass && this._hass.states[id]; return String((s && s.attributes.friendly_name) || String(id).split(".")[1].replace(/_/g, " ")); }
+  // Display name of an entity. Home Assistant 2026.11 changed the default name to "device + entity" and plans to deprecate `friendly_name`, so the
+  // frontend is asked first: hass.formatEntityName(stateObj) (2026.4+, the function the built-in cards use; with no `name` argument it returns the
+  // default name they show). Older frontends: friendly_name, then the object id of the entity ("desk_lamp" -> "desk lamp").
+  _name(id) {
+    const h = this._hass, s = h && h.states && h.states[id];
+    if (s && typeof h.formatEntityName === "function") { try { const n = h.formatEntityName(s); if (typeof n === "string" && n.trim()) return n.trim(); } catch (e) { /* unexpected frontend: fall back */ } }
+    const f = s && s.attributes && s.attributes.friendly_name;
+    return typeof f === "string" && f.trim() ? f.trim() : String(id).split(".").pop().replace(/_/g, " ");
+  }
   _theme() { const t = this._config.theme; return t === "light" ? "light" : t === "dark" ? "dark" : this._hass && this._hass.themes && this._hass.themes.darkMode === false ? "light" : "dark"; }
   // Automations already made from a proposal: their ids carry the proposal id.
   _made() {
@@ -121,7 +131,7 @@ class SfCopilotCard extends HTMLElement {
     const h = this._hass, list = Object.values(h.states).filter((s) => s.entity_id.startsWith("automation.")), items = [];
     const hasId = (s) => typeof s.attributes.id === "string" && s.attributes.id, mine = list.filter((s) => hasId(s) && !SFCP_OWN.test(s.attributes.id)), todo = mine.slice(0, 400);
     const lost = new Set([...list.filter((s) => !hasId(s)), ...mine.slice(400)].map((s) => s.entity_id)); let i = 0;
-    const worker = async () => { while (i < todo.length) { const s = todo[i++]; try { const c = await this._get(s.attributes.id); if (c) items.push({ entity_id: s.entity_id, id: s.attributes.id, alias: s.attributes.friendly_name || (c && c.alias) || s.entity_id, off: s.state === "off", config: c }); else lost.add(s.entity_id); } catch (e) { lost.add(s.entity_id); } } };
+    const worker = async () => { while (i < todo.length) { const s = todo[i++]; try { const c = await this._get(s.attributes.id); if (c) items.push({ entity_id: s.entity_id, id: s.attributes.id, alias: this._name(s.entity_id), off: s.state === "off", config: c }); else lost.add(s.entity_id); } catch (e) { lost.add(s.entity_id); } } };
     await Promise.all(Array.from({ length: 6 }, worker));
     const r = { items, unread: lost.size, lost, n: items.length }; if (!fresh) this._autos = r; return r;
   }
@@ -137,7 +147,7 @@ class SfCopilotCard extends HTMLElement {
     if (!this._autos || !this._res) return; this._cov = {};
     for (const p of this._res.proposals) {
       const c = this._cov[p.id] = sfcpOverlap(p, this._autos.items, { reg: this._reg() }), st = this._hass.states;
-      for (const a of (this._rel && this._rel[p.entity]) || []) if (this._autos.lost.has(a) && !SFCP_OWN.test(String((st[a] && st[a].attributes.id) || ""))) c.unknown.push({ entity_id: a, alias: String((st[a] && st[a].attributes.friendly_name) || a), off: !!(st[a] && st[a].state === "off") });
+      for (const a of (this._rel && this._rel[p.entity]) || []) if (this._autos.lost.has(a) && !SFCP_OWN.test(String((st[a] && st[a].attributes.id) || ""))) c.unknown.push({ entity_id: a, alias: this._name(a), off: !!(st[a] && st[a].state === "off") });
     }
   }
   // Habits from the history read once: "less clear habits" only loosens the thresholds, it does not read the history again.
@@ -281,7 +291,7 @@ class SfCopilotCard extends HTMLElement {
         const yaml = sfcpYaml(this._cfg(p, "real") || {});
         body += `<div class="p ${cls}"><div class="ti"><ha-icon icon="${icon}"></ha-icon><span>${this._esc(this._sentence(p))}</span></div>
           <div class="ev">${this._esc(this._evidence(p))}</div>${strip}
-          <div class="cf"><span>${this._esc(this._t("conf"))}</span><span class="tr"><b style="width:${Math.round(sfcpReliability(p.hits, p.total) * 100)}%"></b></span><span>${Math.round(sfcpReliability(p.hits, p.total) * 100)} %</span></div>
+          <div class="cf"><span>${this._esc(this._t("conf"))}</span><span class="tr"><b style="width:${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))}%"></b></span><span>${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))} %</span></div>
           ${badge}${this._fail && this._fail.id === p.id ? `<div class="badge err" role="alert">${this._esc(this._t("failed", { e: this._fail.msg }))}</div>` : ""}
           ${acts ? `<div class="acts">${acts}</div>` : ""}<details><summary>${this._esc(this._t("yaml"))}</summary><pre>${this._esc(yaml)}</pre></details></div>`;
       }
@@ -289,6 +299,7 @@ class SfCopilotCard extends HTMLElement {
       if (covered.length) notes.push(`<span role="status">${this._esc(this._t("coveredN", { n: covered.length }))}<br>${covered.map((p) => `${this._esc(this._sentence(p))} → ${this._esc(active(p).map((d) => d.alias).slice(0, 3).join(", "))}`).join("<br>")}</span>`);
       if (this._autos && (this._autos.unread || this._autos.n)) notes.push(`<span>${this._esc(this._t("autosInfo", { n: this._autos.n, s: this._autos.unread }))}</span>`);
       if (blocked.length) notes.push(`<span role="status">${this._esc(this._t("blockedN", { n: blocked.length }))}<br>${blocked.map((p) => this._esc(this._sentence(p))).join("<br>")}</span>`);
+      for (const id of (this._config.excludeAsked || []).filter((x) => !this._hass.states[x]).slice(0, 5)) notes.push(`<span role="status" class="err">${this._esc(this._t("excludeMissing", { id }))}</span>`);   // a typo in `exclude` would otherwise stay silent
       if (!admin && shown.length) notes.push(`<span>${this._esc(this._t(this._hass.user ? "noAdmin" : "noAdminUnknown"))}</span>`);
       const dg = this._diag;
       if (dg) {

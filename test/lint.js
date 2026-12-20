@@ -38,5 +38,25 @@ for (const m of src.matchAll(/callApi\(\s*"(POST|DELETE|PUT|PATCH)"\s*,\s*([^,)]
 // 4. Global listeners (window / document) must be removed somewhere.
 for (const m of src.matchAll(/(window|document)\.addEventListener\(\s*"([\w-]+)"/g)) if (!new RegExp(`${m[1]}\\.removeEventListener\\(\\s*"${m[2]}"`).test(src)) bad.push(`${m[1]}.addEventListener("${m[2]}") never removed`);
 
+// 5. Contrast (WCAG 2.x, 4.5:1) of every colour token used for text against the three stops of the card background, in both themes, and of the
+// text of the filled buttons ("pri" = --c, "armed" = --a) against their fill.
+{
+  const kit = fs.readFileSync(path.join(srcDir, "00-kit.js"), "utf8");
+  const full = (h) => (h.length === 4 ? "#" + [...h.slice(1)].map((d) => d + d).join("") : h);
+  const lum = (h) => { h = full(h); const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const blocks = { dark: (kit.match(/:host \{[^}]*\}/) || [""])[0], light: (kit.match(/:host\(\[theme="light"\]\) \{[^}]*\}/) || [""])[0] };
+  for (const [name, block] of Object.entries(blocks)) {
+    const tok = Object.fromEntries([...block.matchAll(/--([a-z0-9]+):(#[0-9a-fA-F]{3,6})\b/g)].map((m) => [m[1], m[2]]));
+    const pairs = [];
+    for (const t of ["c", "a", "g", "r", "tx", "dim", "st"]) for (const bg of ["b0", "b1", "b2"]) pairs.push([t, bg]);
+    pairs.push(["on", "c"], ["on", "a"]);
+    for (const [t, bg] of pairs) {
+      if (!tok[t] || !tok[bg]) { bad.push(`${name} theme: token --${t} or --${bg} not found in 00-kit.js`); continue; }
+      const r = ratio(tok[t], tok[bg]); if (r < 4.5) bad.push(`${name} theme: --${t} ${tok[t]} on --${bg} ${tok[bg]} has a contrast of ${r.toFixed(2)}:1 (< 4.5:1)`);
+    }
+  }
+}
+
 if (bad.length) { console.log("FAIL lint: " + bad.length + " problem(s)"); bad.forEach((b) => console.log(" - " + b)); process.exit(1); }
 console.log("OK: reliability rules respected");
