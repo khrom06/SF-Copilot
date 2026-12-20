@@ -2,7 +2,7 @@
 
 **A Home Assistant dashboard card for anyone who does the same small things by hand every day: it finds those habits in your history and proposes the matching automations.** Nothing to configure to start (add the card, that is all); the few options are in the **visual editor**, YAML works too.
 
-[![HACS Default](https://img.shields.io/badge/HACS-default-41BDF5.svg)](https://hacs.xyz) [![Live demo](https://img.shields.io/badge/live-demo-00e5ff)](https://khrom06.github.io/SF-Copilot/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=khrom06&repository=SF-Copilot&category=dashboard)
+[![HACS Default](https://img.shields.io/badge/HACS-default-41BDF5.svg)](https://hacs.xyz) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=khrom06&repository=SF-Copilot&category=dashboard)
 
 **Your home already knows what you want automated: you do it by hand every day.** SF Copilot reads Home Assistant's own history, finds the
 things you keep doing yourself — the same light at the same time, the same switch after the same door, the same appliance turned off after
@@ -11,7 +11,7 @@ the same delay — and proposes the automation, with the evidence. Nothing real 
 No cloud, no AI model, no data leaving the house: plain statistics in your browser, on the history Home Assistant already keeps.
 
 <p align="center"><img src="assets/copilot.webp" alt="SF Copilot: three habits found, a dry run, then the automation created after the dry run" width="420"></p>
-<p align="center"><sub>Invented house, fake history. <a href="https://khrom06.github.io/SF-Copilot/">Try it in your browser</a>: a stand-in Home Assistant keeps what you create in memory, nothing is written anywhere.</sub></p>
+<p align="center"><sub>Invented house, fake history: not a real home.</sub></p>
 
 ```yaml
 type: custom:sf-copilot-card

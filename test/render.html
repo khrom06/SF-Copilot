@@ -326,7 +326,13 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
     const h = makeHass({ lang: "en" }), el = mount(C.getStubConfig(), h); await until(() => el._res); ok(!el.shadowRoot.querySelector(".err") && /Desk lamp/.test(txt(el)), "a card with the stub configuration works"); el.remove(); }
   { const h = makeHass({ lang: "en" }), el = mount({ exclude: ["light.flaky", "light.typo", "not an id"] }, h); await until(() => el._res); await wait(30);
     ok(/Entity not found: light\.typo/.test(txt(el)) && /Entity not found: not an id/.test(txt(el)) && !/Entity not found: light\.flaky/.test(txt(el)), "an unknown entity in `exclude` is reported: " + txt(el).slice(-200)); el.remove(); }
+  // 9b. An existing automation whose state has no friendly_name keeps its own alias (read from its configuration) before the readable entity id.
+  { const h = makeHass({ lang: "en" }); autoOf(h, "desk_evening", DESK_AT_1930); delete h.states["automation.desk_evening"].attributes.friendly_name; const el = mount({}, h); await until(() => el._autos, 8000);
+    ok(el._autos.items.length === 1 && el._autos.items[0].alias === "Desk in the evening", "alias fallback to the automation's own alias: " + JSON.stringify(el._autos.items.map((i) => i.alias))); el.remove(); }
   // 10. Visual editor (ha-form is Home Assistant's: stubbed, only what goes in and what comes out is checked)
+  { let loads = 0; window.loadCardHelpers = async () => ({ createCardElement: async () => ({ constructor: { getConfigElement: async () => { loads++; } } }) });
+    const probe = customElements.get("sf-copilot-card").getConfigElement(); document.body.appendChild(probe); await wait(30); probe.remove();
+    ok(loads === 1, "opening the editor makes Home Assistant load ha-form / ha-entity-picker (through the Entities card editor): " + loads); }
   { customElements.define("ha-form", class extends HTMLElement {});
     const C = customElements.get("sf-copilot-card"), mk = (cfg, lang) => { const e = C.getConfigElement(); document.body.appendChild(e); e.setConfig(cfg); e.hass = { language: lang || "en", locale: { language: lang || "en" } }; const out = []; e.addEventListener("config-changed", (ev) => out.push(ev.detail.config)); const f = e.querySelector("ha-form"); return { e, f, out, change: (v) => f.dispatchEvent(new CustomEvent("value-changed", { detail: { value: v }, bubbles: true })) }; };
     let ed = mk({ type: "custom:sf-copilot-card", allow: ["unlock"], require_trial: false, exclude: "light.a" });

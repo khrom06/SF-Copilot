@@ -5,9 +5,24 @@
  * editor: `allow` (unlocking, opening covers and garage doors) and `require_trial` (skipping the dry run). Those two relax the safety rules,
  * so they stay a conscious act in YAML (see the README); the editor keeps them untouched when they are there.
  */
+// Loads Home Assistant's form components (ha-form, ha-entity-picker), which the frontend only loads on demand: creating the Entities card's
+// editor makes it load them. Same technique as SF-Cards. Without it the editor could stay empty on a freshly loaded page.
+let _sfcpFormReady;
+const sfcpLoadHaForm = () => {
+  if (!_sfcpFormReady) _sfcpFormReady = (async () => {
+    try {
+      if (customElements.get("ha-form") && customElements.get("ha-entity-picker")) return;
+      const helpers = await window.loadCardHelpers();
+      const c = await helpers.createCardElement({ type: "entities", entities: [] });
+      await c.constructor.getConfigElement();
+    } catch (e) { /* the form appears as soon as Home Assistant has loaded its components */ }
+  })();
+  return _sfcpFormReady;
+};
 const SFCP_ED_DEFAULTS = { days: 21, max: 8, trial_days: 7, physical: false, theme: "auto" };
 class SfCopilotEditor extends HTMLElement {
   constructor() { super(); this._cfg = {}; this._hass = null; this._form = null; this._l = null; }
+  connectedCallback() { sfcpLoadHaForm(); }
   setConfig(c) { this._cfg = { ...c }; this._sync(true); }
   set hass(h) { this._hass = h; this._sync(false); }
   get hass() { return this._hass; }

@@ -54,11 +54,12 @@ class SfCopilotCard extends HTMLElement {
   // Display name of an entity. Home Assistant 2026.11 changed the default name to "device + entity" and plans to deprecate `friendly_name`, so the
   // frontend is asked first: hass.formatEntityName(stateObj) (2026.4+, the function the built-in cards use; with no `name` argument it returns the
   // default name they show). Older frontends: friendly_name, then the object id of the entity ("desk_lamp" -> "desk lamp").
-  _name(id) {
+  // `alias` (optional): the name to use when Home Assistant gives none (an automation's own alias), before the readable entity id.
+  _name(id, alias) {
     const h = this._hass, s = h && h.states && h.states[id];
     if (s && typeof h.formatEntityName === "function") { try { const n = h.formatEntityName(s); if (typeof n === "string" && n.trim()) return n.trim(); } catch (e) { /* unexpected frontend: fall back */ } }
     const f = s && s.attributes && s.attributes.friendly_name;
-    return typeof f === "string" && f.trim() ? f.trim() : String(id).split(".").pop().replace(/_/g, " ");
+    return typeof f === "string" && f.trim() ? f.trim() : typeof alias === "string" && alias.trim() ? alias.trim() : String(id).split(".").pop().replace(/_/g, " ");
   }
   _theme() { const t = this._config.theme; return t === "light" ? "light" : t === "dark" ? "dark" : this._hass && this._hass.themes && this._hass.themes.darkMode === false ? "light" : "dark"; }
   // Automations already made from a proposal: their ids carry the proposal id.
@@ -131,7 +132,7 @@ class SfCopilotCard extends HTMLElement {
     const h = this._hass, list = Object.values(h.states).filter((s) => s.entity_id.startsWith("automation.")), items = [];
     const hasId = (s) => typeof s.attributes.id === "string" && s.attributes.id, mine = list.filter((s) => hasId(s) && !SFCP_OWN.test(s.attributes.id)), todo = mine.slice(0, 400);
     const lost = new Set([...list.filter((s) => !hasId(s)), ...mine.slice(400)].map((s) => s.entity_id)); let i = 0;
-    const worker = async () => { while (i < todo.length) { const s = todo[i++]; try { const c = await this._get(s.attributes.id); if (c) items.push({ entity_id: s.entity_id, id: s.attributes.id, alias: this._name(s.entity_id), off: s.state === "off", config: c }); else lost.add(s.entity_id); } catch (e) { lost.add(s.entity_id); } } };
+    const worker = async () => { while (i < todo.length) { const s = todo[i++]; try { const c = await this._get(s.attributes.id); if (c) items.push({ entity_id: s.entity_id, id: s.attributes.id, alias: this._name(s.entity_id, c && c.alias), off: s.state === "off", config: c }); else lost.add(s.entity_id); } catch (e) { lost.add(s.entity_id); } } };
     await Promise.all(Array.from({ length: 6 }, worker));
     const r = { items, unread: lost.size, lost, n: items.length }; if (!fresh) this._autos = r; return r;
   }

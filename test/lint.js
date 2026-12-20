@@ -48,6 +48,8 @@ for (const m of src.matchAll(/(window|document)\.addEventListener\(\s*"([\w-]+)"
   const blocks = { dark: (kit.match(/:host \{[^}]*\}/) || [""])[0], light: (kit.match(/:host\(\[theme="light"\]\) \{[^}]*\}/) || [""])[0] };
   for (const [name, block] of Object.entries(blocks)) {
     const tok = Object.fromEntries([...block.matchAll(/--([a-z0-9]+):(#[0-9a-fA-F]{3,6})\b/g)].map((m) => [m[1], m[2]]));
+    // every --X-rgb triplet must be the decimal form of the hex --X (a colour changed in one place only would drift)
+    for (const m of block.matchAll(/--([a-z]+)-rgb:(\d+) (\d+) (\d+)/g)) { const h = tok[m[1]]; if (!h) continue; const dec = [1, 3, 5].map((i) => parseInt(full(h).slice(i, i + 2), 16)).join(" "); if (dec !== `${m[2]} ${m[3]} ${m[4]}`) bad.push(`${name} theme: --${m[1]}-rgb is ${m[2]} ${m[3]} ${m[4]} but --${m[1]} ${h} is ${dec}`); }
     const pairs = [];
     for (const t of ["c", "a", "g", "r", "tx", "dim", "st"]) for (const bg of ["b0", "b1", "b2"]) pairs.push([t, bg]);
     pairs.push(["on", "c"], ["on", "a"]);
