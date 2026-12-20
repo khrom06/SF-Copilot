@@ -3,6 +3,8 @@
 Earlier versions (0.1.x, 0.2.0): see the [releases](https://github.com/khrom06/SF-Copilot/releases) and the git history.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-20
 ### Added
 - **Visual editor for the card** (`getConfigElement`), built on Home Assistant's own `ha-form`: days of history, proposals shown, days of dry run, entities never to propose, "physical" changes, theme. Labels and help texts in English and French. Only these fields are written back: every other key is kept, and a value equal to its default is not written unless it was already in the configuration. `allow` and `require_trial` are deliberately left out of the editor (they relax the safety rules, so they stay a conscious act in YAML) and are never touched by it.
 - **A typo in `exclude` is now visible:** an entity id of the list that does not exist is reported under the card ("Entity not found: light.x"), because it would otherwise be proposed anyway.
