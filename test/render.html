@@ -310,6 +310,49 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
   // 7. Removed while a confirmation is armed: no timer left behind.
   { const h = makeHass(), el = mount({ require_trial: false }, h); await until(() => el._res); card(el, /Desk lamp/).querySelector('[data-k="create"]').click(); el.remove();
     ok(el._armT === null && el._armed === null, "removing the card clears the pending confirmation"); }
+  // 8. Names: hass.formatEntityName when the frontend has it (Home Assistant 2026.4+, "device + entity" by default in 2026.11), else friendly_name, else the object id.
+  { const calls = [], h = makeHass({ lang: "en" }); h.formatEntityName = (...a) => { calls.push(a); return a[0].entity_id === "light.desk" ? "Study Lamp <b>" : a[0].attributes.friendly_name; };
+    const el = mount({}, h); await until(() => el._res); await wait(30);
+    ok(/Study Lamp/.test(txt(el)) && !/Desk lamp/.test(txt(el)) && !el.shadowRoot.querySelector(".ti b, .ev b, .badge b"), "the name comes from formatEntityName, escaped: " + txt(el).slice(0, 120));
+    ok(calls.length > 0 && calls.every((a) => a.length === 1 && a[0].entity_id), "formatEntityName is called with the state object only (the default name the built-in cards show)");
+    ok(el._name("light.desk") === "Study Lamp <b>" && el._name("light.nobody_home") === "nobody home", "unknown entity: object id, readable"); el.remove(); }
+  { const h = makeHass({ lang: "en" }); h.formatEntityName = () => { throw new Error("boom"); }; const el = mount({}, h); await until(() => el._res); await wait(30);
+    ok(/Desk lamp/.test(txt(el)), "a failing formatEntityName falls back to friendly_name"); el.remove(); }
+  { const h = makeHass({ lang: "en" }); h.formatEntityName = () => "   "; const el = mount({}, h); await until(() => el._res);
+    ok(el._name("light.desk") === "Desk lamp" && el._name("light.hall") === "Hall light", "an empty formatEntityName result falls back to friendly_name");
+    h.states["light.plain"] = S("off", {}); h.states["light.plain"].entity_id = "light.plain"; delete h.formatEntityName; ok(el._name("light.plain") === "plain" && el._name("light.desk") === "Desk lamp", "no formatEntityName, no friendly_name: object id"); el.remove(); }
+  // 9. Configuration: the one-line configuration is complete; the picker stub adds nothing; a typo in `exclude` is said out loud.
+  { const C = customElements.get("sf-copilot-card"); ok(JSON.stringify(C.getStubConfig({ states: {} }, [])) === "{}", "stub: the default configuration");
+    const h = makeHass({ lang: "en" }), el = mount(C.getStubConfig(), h); await until(() => el._res); ok(!el.shadowRoot.querySelector(".err") && /Desk lamp/.test(txt(el)), "a card with the stub configuration works"); el.remove(); }
+  { const h = makeHass({ lang: "en" }), el = mount({ exclude: ["light.flaky", "light.typo", "not an id"] }, h); await until(() => el._res); await wait(30);
+    ok(/Entity not found: light\.typo/.test(txt(el)) && /Entity not found: not an id/.test(txt(el)) && !/Entity not found: light\.flaky/.test(txt(el)), "an unknown entity in `exclude` is reported: " + txt(el).slice(-200)); el.remove(); }
+  // 9b. An existing automation whose state has no friendly_name keeps its own alias (read from its configuration) before the readable entity id.
+  { const h = makeHass({ lang: "en" }); autoOf(h, "desk_evening", DESK_AT_1930); delete h.states["automation.desk_evening"].attributes.friendly_name; const el = mount({}, h); await until(() => el._autos, 8000);
+    ok(el._autos.items.length === 1 && el._autos.items[0].alias === "Desk in the evening", "alias fallback to the automation's own alias: " + JSON.stringify(el._autos.items.map((i) => i.alias))); el.remove(); }
+  // 10. Visual editor (ha-form is Home Assistant's: stubbed, only what goes in and what comes out is checked)
+  { let loads = 0; window.loadCardHelpers = async () => ({ createCardElement: async () => ({ constructor: { getConfigElement: async () => { loads++; } } }) });
+    const probe = customElements.get("sf-copilot-card").getConfigElement(); document.body.appendChild(probe); await wait(30); probe.remove();
+    ok(loads === 1, "opening the editor makes Home Assistant load ha-form / ha-entity-picker (through the Entities card editor): " + loads); }
+  { customElements.define("ha-form", class extends HTMLElement {});
+    const C = customElements.get("sf-copilot-card"), mk = (cfg, lang) => { const e = C.getConfigElement(); document.body.appendChild(e); e.setConfig(cfg); e.hass = { language: lang || "en", locale: { language: lang || "en" } }; const out = []; e.addEventListener("config-changed", (ev) => out.push(ev.detail.config)); const f = e.querySelector("ha-form"); return { e, f, out, change: (v) => f.dispatchEvent(new CustomEvent("value-changed", { detail: { value: v }, bubbles: true })) }; };
+    let ed = mk({ type: "custom:sf-copilot-card", allow: ["unlock"], require_trial: false, exclude: "light.a" });
+    ok(JSON.stringify(ed.f.schema.map((x) => x.name)) === JSON.stringify(["days", "max", "trial_days", "exclude", "physical", "theme"]), "editor fields");
+    ok(!ed.f.schema.some((x) => x.name === "allow" || x.name === "require_trial"), "the safety relaxations (`allow`, `require_trial`) are not in the visual editor");
+    ok(ed.f.data.days === 21 && ed.f.data.max === 8 && JSON.stringify(ed.f.data.exclude) === '["light.a"]', "the editor shows the defaults and the configuration (a single exclude becomes a list)");
+    ok(ed.f.computeLabel({ name: "days" }) === "Days of history analysed" && ed.f.computeHelper({ name: "days" }).includes("7 to 60") && ed.f.computeHelper({ name: "max" }) === "", "labels and helpers in English");
+    ed.change({ ...ed.f.data }); ok(JSON.stringify(ed.out.pop()) === JSON.stringify({ type: "custom:sf-copilot-card", allow: ["unlock"], require_trial: false, exclude: ["light.a"] }), "values equal to their defaults are not written, other keys are kept");
+    ed.change({ ...ed.f.data, days: 30, physical: true, theme: "light", exclude: [] }); const o = ed.out.pop();
+    ok(o.days === 30 && o.physical === true && o.theme === "light" && !("exclude" in o) && JSON.stringify(o.allow) === '["unlock"]' && o.require_trial === false, "changes are written, an empty list is removed, `allow` / `require_trial` untouched: " + JSON.stringify(o));
+    ed.change({ ...ed.f.data, days: undefined }); ok(!("days" in ed.out.pop()), "a cleared number goes back to its default (key removed)");
+    ed = mk({ days: 21 }, "fr"); ok(ed.f.computeLabel({ name: "theme" }) === "Thème" && ed.f.schema[5].selector.select.options.map((x) => x.label).join() === "Automatique,Sombre,Clair", "editor in French");
+    ed.change({ ...ed.f.data }); ok(JSON.stringify(ed.out.pop()) === '{"days":21}', "a key already present keeps its value even when it equals the default");
+    ok(C.getConfigElement() !== C.getConfigElement(), "a fresh editor each time"); }
+  // 11. Touch and reading: every button / summary is at least 44 px, every text at least 12 px, the buttons have a name.
+  { const el = mount({}, makeHass({ lang: "en" })); await until(() => el._res); await wait(30); const root = el.shadowRoot, tiny = [], small = [];
+    const t = root.querySelector(".p"); t && t.querySelector("details") && (t.querySelector("details").open = true);
+    for (const b of root.querySelectorAll("button, summary")) { const r = b.getBoundingClientRect(); if (r.height < 43.5 || r.width < 43.5) small.push(b.textContent.trim().slice(0, 20) + " " + Math.round(r.width) + "x" + Math.round(r.height)); if (!b.textContent.trim() && !b.getAttribute("aria-label")) small.push("unnamed " + b.outerHTML.slice(0, 40)); }
+    for (const n of root.querySelectorAll(".hud *")) { if (!n.closest(".strip") && [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12) tiny.push(n.className + ":" + getComputedStyle(n).fontSize); }
+    ok(root.querySelectorAll("button").length > 3 && small.length === 0, "tap targets of at least 44 px: " + small.join("; ")); ok(tiny.length === 0, "texts of at least 12 px: " + tiny.join(", ")); el.remove(); }
   for (const e of window.__errors) failures.push("JavaScript error: " + e);
 } catch (e) { failures.push("the test crashed: " + (e && e.stack || e)); }
 finally { const out = document.createElement("pre"); out.id = "result"; out.textContent = JSON.stringify({ ok: failures.length === 0, checks, failures }); document.body.appendChild(out); }

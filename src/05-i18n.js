@@ -29,6 +29,9 @@ const SFCP_T = {
     coveredN: "{n} proposition(s) déjà couverte(s) par une automatisation existante :", coveredErr: "Déjà couverte par « {a} » : rien n'est créé.", overlapBadge: "Une automatisation agit déjà sur cette entité : {a}", unknownBadge: "Peut-être déjà concernée (script, scène, modèle) : {a}",
     autosInfo: "Doublons : {n} automatisations lues, {s} non lisibles (écrites en YAML, sans identifiant ou en erreur) : signalées seulement si Home Assistant les relie à l'entité.",
     ago_now: "à l'instant", ago_min: "il y a {n} min", ago_h: "il y a {n} h", ago_d: "il y a {n} j",
+    excludeMissing: "Entité introuvable : {id} (réglage « exclude » : elle ne sera donc pas exclue)",
+    ed_days: "Jours d'historique analysés", ed_max: "Propositions affichées", ed_exclude: "Entités à ne jamais proposer", ed_physical: "Compter les actions sans contexte (interrupteurs…)", ed_trial_days: "Jours d'essai à blanc avant création", ed_theme: "Thème", ed_auto: "Automatique", ed_dark: "Sombre", ed_light: "Clair",
+    ed_help_days: "De 7 à 60. Plus c'est long, plus la lecture est lente.", ed_help_physical: "À activer seulement si vos interrupteurs muraux n'ont aucun contexte dans Home Assistant.", ed_help_trial_days: "De 1 à 30. La création pour de vrai n'est possible qu'après cet essai.", ed_help_exclude: "Ces entités ne seront jamais proposées.",
   },
   en: {
     title: "Copilot", sub: "last {d} days · {n} actions done by hand",
@@ -58,6 +61,9 @@ const SFCP_T = {
     coveredN: "{n} proposal(s) already covered by an existing automation:", coveredErr: "Already covered by “{a}”: nothing is created.", overlapBadge: "An automation already acts on this entity: {a}", unknownBadge: "Maybe already concerned (script, scene, template): {a}",
     autosInfo: "Duplicates: {n} automations read, {s} unreadable (written in YAML, no id, or an error): only flagged when Home Assistant links them to the entity.",
     ago_now: "just now", ago_min: "{n} min ago", ago_h: "{n} h ago", ago_d: "{n} d ago",
+    excludeMissing: "Entity not found: {id} (\u201cexclude\u201d setting: it will not be excluded)",
+    ed_days: "Days of history analysed", ed_max: "Proposals shown", ed_exclude: "Entities never to propose", ed_physical: "Count actions with no context (wall switches…)", ed_trial_days: "Days of dry run before creating", ed_theme: "Theme", ed_auto: "Automatic", ed_dark: "Dark", ed_light: "Light",
+    ed_help_days: "7 to 60. The longer, the slower the reading.", ed_help_physical: "Turn on only if your wall switches have no context in Home Assistant.", ed_help_trial_days: "1 to 30. Creating it for real is only possible after this dry run.", ed_help_exclude: "These entities will never be proposed.",
   },
 };
 function sfcpTr(lang, key, vars) {
