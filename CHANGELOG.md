@@ -3,6 +3,18 @@
 Earlier versions (0.1.x, 0.2.0): see the [releases](https://github.com/khrom06/SF-Copilot/releases) and the git history.
 
 ## [Unreleased]
+### Fixed
+- **A device name could run as a template in the dry run.** The logbook message is rendered by Home Assistant: a name containing `{{ … }}` was evaluated. It is now written as plain text.
+- **What becomes real is what was tried.** Promoting a dry run re-used the current proposal, which could have moved since. The tried triggers and conditions are now used, and an edited dry run is refused.
+- **A garage door or a gate without a device class is recognised by its name**, and so is the plain switch that drives one. Both need `access`.
+- **False habits.** On simulated homes with no routine at all, up to 92 % got a proposal, almost always "4 weekends out of 6". A test against chance brings it to 10 % or less; clear habits are still found.
+- **Nothing was found with Home Assistant's default history (10 days):** the missing days counted as days without the habit.
+- **Covers and locks:** "closing" carries the person, "closed" does not. A cover closed by hand from the app is now a human action.
+- A dry run stays attached to its proposal when the habit moves across an hour or spreads to other days. Before, it lost its *Stop* and *Create* buttons.
+- The same action is proposed once, with its best explanation, instead of up to four times.
+- Hours and days follow Home Assistant's time zone, not the browser's.
+- Proposed "after an event" automations no longer start when a sensor comes back online (`not_from: unavailable, unknown`).
+- Existing automations: "Device" actions made in the visual editor are recognised, a weekend automation no longer hides a weekday proposal, disabled triggers and actions are not counted.
 
 ## [0.3.0] - 2026-12-20
 ### Added

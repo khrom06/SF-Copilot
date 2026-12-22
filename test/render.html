@@ -50,6 +50,7 @@ function makeHass(opts = {}) {
       if (opts.wsFail) throw new Error("logbook down");
       if (m.type === "logbook/get_events") { const a = Date.parse(m.start_time) / 1000, b = Date.parse(m.end_time) / 1000, ids = new Set(m.entity_ids); return HIST.filter((x) => ids.has(x.entity_id) && x.when >= a && x.when <= b); }
       if (m.type === "search/related") { if (opts.relatedFails) throw new Error("not allowed"); return { automation: (opts.related || {})[m.item_id] || [] }; }
+      if (m.type === "config/entity_registry/get_entries") return Object.fromEntries(m.entity_ids.map((id) => [id, (opts.registry || {})[id] ? { entity_id: id, id: opts.registry[id] } : null]));
       if (m.type === "frontend/get_user_data") return { value: log.userData };
       if (m.type === "frontend/set_user_data") { log.userData = m.value; return null; }
       throw new Error("unknown " + m.type); },
@@ -69,7 +70,7 @@ const proposal = (el, re) => el._res.proposals.find((x) => el._sentence(x) && re
 // a dry run as Home Assistant would show it: the automation entity (state, last run) and its stored config (start date in the description)
 function trialOf(h, id, o = {}) {
   const since = o.since ?? NOW - 8 * DAY;
-  if (o.config !== false) h.__log.configs[`sf_copilot_trial_${id}`] = { alias: "SF Copilot · x", description: "d" + (o.marker === false ? "" : "\nsf-copilot-trial-since: " + new Date(since).toISOString()), triggers: [], actions: [] };
+  if (o.config !== false) h.__log.configs[`sf_copilot_trial_${id}`] = { alias: "SF Copilot · x", description: "d" + (o.marker === false ? "" : "\nsf-copilot-trial-since: " + new Date(since).toISOString()), triggers: [{ trigger: "time", at: o.at || "19:20:00" }], conditions: [], actions: [{ action: "logbook.log", data: { name: "SF Copilot", message: "x", entity_id: o.entity || "light.desk" } }], mode: "single" };
   h.states = { ...h.states, "automation.sf_copilot_trial": { entity_id: "automation.sf_copilot_trial", state: o.state || "on", attributes: { id: `sf_copilot_trial_${id}`, last_triggered: o.last === null ? null : new Date(o.last ?? NOW - 2 * 3600000).toISOString() }, last_changed: new Date(o.changed ?? since).toISOString() } };
 }
 // an automation that already exists in the fake Home Assistant (entity, and the config the admin API returns for its id)
@@ -142,6 +143,27 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
     pc().querySelector('[data-k="promote"]').click(); await until(() => h.__log.api.length === 2); await idle(el);
     ok(h.__log.api[0].method === "POST" && h.__log.api[0].path === `config/automation/config/sf_copilot_${id}` && h.__log.api[0].body.actions[0].action === "light.turn_on" && h.__log.api[1].method === "DELETE" && h.__log.api[1].path === `config/automation/config/sf_copilot_trial_${id}`, "promote: create the real one, then delete the trial");
     el.remove(); }
+  // 2c-1. The habit has moved since the dry run (another hour, so another id): the dry run is still found, and what is created is what was tried.
+  { const h = makeHass(), el = mount({}, h); await until(() => el._res);
+    const pc = () => card(el, /Desk lamp/), p = proposal(el, /Desk lamp/), old = p.near[0];
+    trialOf(h, old, { at: "18:35:00" }); el.hass = { ...h }; await until(() => el._since && el._since[old]); await wait(40);
+    ok(pc().classList.contains("trial") && pc().querySelector('[data-k="promote"]') && !pc().querySelector('[data-k="trial"]'), "a dry run made before the habit moved is still attached to it");
+    ok(/18:35/.test(pc().querySelector("pre").textContent), "the automation shown is the one that was tried: " + pc().querySelector("pre").textContent.slice(0, 200));
+    pc().querySelector('[data-k="promote"]').click(); await wait(30); pc().querySelector('[data-k="promote"]').click(); await until(() => h.__log.api.length === 2); await idle(el);
+    const c = h.__log.api[0]; ok(c && c.body.triggers[0].at === "18:35:00" && c.body.actions[0].action === "light.turn_on" && !/trial-since/.test(c.body.description), "promotion creates what was tried, got " + JSON.stringify(c && c.body));
+    ok(h.__log.api[1] && h.__log.api[1].path === `config/automation/config/sf_copilot_trial_${old}`, "promotion deletes the dry run it came from"); el.remove(); }
+  // 2c-2. A dry run whose action was edited by hand is not promoted.
+  { const h = makeHass(), el = mount({}, h); await until(() => el._res); const id = pid(el, /Desk lamp/), p = proposal(el, /Desk lamp/);
+    trialOf(h, id); h.__log.configs[`sf_copilot_trial_${id}`].actions = [{ action: "light.turn_off", target: { entity_id: "light.hall" } }]; el.hass = { ...h }; await wait(60);
+    let err = null; try { await el._save(p, "real"); } catch (e) { err = e; } ok(err && /modifié/.test(err.message) && !h.__log.api.length, "an edited dry run is refused, got " + (err && err.message)); el.remove(); }
+  // 2c-3. Template code in a device name is never sent to Home Assistant as a template.
+  { const h = makeHass({ evilName: "Desk lamp {{ states('person.alex') }}" }), el = mount({}, h); await until(() => el._res);
+    card(el, /Desk lamp/).querySelector('[data-k="trial"]').click(); await until(() => h.__log.api.length === 1); await idle(el);
+    const m = h.__log.api[0] && h.__log.api[0].body.actions[0].data.message; ok(m && !/\{[{%#]/.test(m), "dry run: the message sent holds no template, got " + m); el.remove(); }
+  // 2c-4. An automation made in the editor with a "device" action (registry id of the entity) covers the proposal.
+  { const h = makeHass({ registry: { "light.desk": "0123abcd" } }); h.entities = { "light.desk": { entity_id: "light.desk", device_id: "dev1" } };
+    autoOf(h, "dev_auto", { triggers: [{ trigger: "time", at: "19:20:00" }], actions: [{ type: "turn_on", device_id: "dev1", entity_id: "0123abcd", domain: "light" }] }, { name: "Desk by device" });
+    const el = mount({}, h); await until(() => el._res); ok(await until(() => !card(el, /Desk lamp/)), "a device action counts as already covered"); el.remove(); }
   // 2d. The rule holds in the code, not only in the buttons: every way of reaching a real creation without a good dry run is refused.
   { const cases = [
       ["no dry run at all", (h, id) => {}, /Lancez d'abord un essai/],

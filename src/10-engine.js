@@ -13,7 +13,7 @@
  * integration syncing or a device coming back online) only count with `physical: true`.
  */
 const SFCP_DAY = 86400000;
-const SFCP_DEFAULTS = { minDays: 5, support: 0.6, tolerance: 30, follow: 120, followPerson: 600, confidence: 0.6, max: 12 };
+const SFCP_DEFAULTS = { minDays: 5, support: 0.6, tolerance: 30, follow: 120, followPerson: 600, confidence: 0.6, chance: 0.1, max: 12 };
 // Meaningful target states per domain: an action is a change INTO one of these, from another one of them.
 const SFCP_STATES = { light: ["on", "off"], switch: ["on", "off"], fan: ["on", "off"], input_boolean: ["on", "off"], cover: ["open", "closed"], lock: ["locked", "unlocked"],
   climate: ["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"] };
@@ -34,9 +34,24 @@ function sfcpWhy(x, humans) {
 }
 function sfcpCause(x, humans) { return sfcpWhy(x, humans).cause; }
 function sfcpDomain(id) { return String(id).split(".")[0]; }
-function sfcpLocalDay(ms) { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
-function sfcpMinute(ms) { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; }
-function sfcpWeekend(ms) { const g = new Date(ms).getDay(); return g === 0 || g === 6; }
+// Days and hours are those of the HOUSE (Home Assistant's time zone, which its automations use), not those of the browser: the card can be
+// opened from another country. sfcpAnalyze sets the zone for the time of one analysis; without a zone, the browser's clock is used.
+let SFCP_ZONE = null;
+function sfcpZone(tz) {
+  if (typeof tz !== "string" || !tz) return null;
+  try { return { f: new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }), off: new Map() }; } catch (e) { return null; }
+}
+// Milliseconds to add to UTC to read the clock of the house at that moment (cached per quarter of an hour: no zone changes in between).
+function sfcpOffsetAt(ms) {
+  if (!SFCP_ZONE) return -new Date(ms).getTimezoneOffset() * 60000;
+  const q = Math.floor(ms / 900000), known = SFCP_ZONE.off.get(q); if (known !== undefined) return known;
+  const v = {}; for (const x of SFCP_ZONE.f.formatToParts(new Date(q * 900000))) v[x.type] = Number(x.value);
+  const off = Date.UTC(v.year, v.month - 1, v.day, v.hour, v.minute) - q * 900000; SFCP_ZONE.off.set(q, off); return off;
+}
+function sfcpLocalDay(ms) { const d = Math.floor((ms + sfcpOffsetAt(ms)) / SFCP_DAY) * SFCP_DAY; return d - sfcpOffsetAt(d - sfcpOffsetAt(ms)); }
+function sfcpNextDay(day) { return sfcpLocalDay(day + 1.5 * SFCP_DAY); }
+function sfcpMinute(ms) { const l = ms + sfcpOffsetAt(ms); return (((l % SFCP_DAY) + SFCP_DAY) % SFCP_DAY) / 60000; }
+function sfcpWeekend(ms) { const g = new Date(ms + sfcpOffsetAt(ms)).getUTCDay(); return g === 0 || g === 6; }
 function sfcpQuantile(sorted, q) { if (!sorted.length) return NaN; const p = (sorted.length - 1) * q, a = Math.floor(p), b = Math.ceil(p); return sorted[a] + (sorted[b] - sorted[a]) * (p - a); }
 function sfcpStd(v) { if (v.length < 2) return 0; const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / v.length); }
 // Reliability shown to people: the lower bound of the Wilson interval (80 %), so that 4 times out of 4 does not read as "100 %" while 18
@@ -63,6 +78,9 @@ function sfcpSun(ms, lat, lon) {
   return { sunrise: toMs(jRise), sunset: toMs(jSet) };
 }
 
+// A cover or a lock takes time: "closing" carries the person who asked, and "closed", a minute later, carries nobody (Home Assistant forgets
+// the context after 5 s). The moment and the author of the change are those of its first step.
+const SFCP_STEPS = { opening: "open", closing: "closed", unlocking: "unlocked", locking: "locked" };
 // Changes -> actions. `events` are raw state changes { e: entity_id, s: state, t: ms, cause: "human" | "physical" | "auto" }, in any order.
 // Returns { actions: manual changes into a meaningful state, changes: every such change whatever its cause }.
 function sfcpActions(events, opts) {
@@ -72,10 +90,12 @@ function sfcpActions(events, opts) {
   for (const [e, list] of per) {
     const ok = SFCP_STATES[sfcpDomain(e)]; if (!ok) continue;
     list.sort((a, b) => a.t - b.t);
-    let prev = null;
+    let prev = null, step = null;
     for (const x of list) {
-      if (!ok.includes(x.s)) continue;   // unavailable, unknown, opening… are not states somebody chose: they neither count nor reset
-      if (prev !== null && prev !== x.s) { const c = { e, s: x.s, t: x.t, cause: x.cause || "auto", from: prev }; changes.push(c); if (manual.has(c.cause)) actions.push(c); }
+      if (SFCP_STEPS[x.s]) { step = x; continue; }
+      if (!ok.includes(x.s)) continue;   // unavailable, unknown… are not states somebody chose: they neither count nor reset
+      const st = step && SFCP_STEPS[step.s] === x.s && x.t - step.t < 300000 && (x.cause || "auto") === "physical" ? step : x; step = null;
+      if (prev !== null && prev !== x.s) { const c = { e, s: x.s, t: st.t, cause: st.cause || "auto", from: prev }; changes.push(c); if (manual.has(c.cause)) actions.push(c); }
       prev = x.s;
     }
   }
@@ -85,15 +105,26 @@ function sfcpActions(events, opts) {
 
 // Local days fully inside the observed period [t0, t1] (the first and last partial days would bias "x days out of y").
 function sfcpDays(t0, t1) {
-  const out = []; let d = sfcpLocalDay(t0); if (d < t0) { const n = new Date(d); n.setDate(n.getDate() + 1); d = n.getTime(); }
-  for (let k = 0; k < 400; k++) { const n = new Date(d); n.setDate(n.getDate() + 1); if (n.getTime() > t1) break; out.push(d); d = n.getTime(); }
+  const out = []; let d = sfcpLocalDay(t0); if (d < t0) d = sfcpNextDay(d);
+  for (let k = 0; k < 400; k++) { const n = sfcpNextDay(d); if (n > t1) break; out.push(d); d = n; }
   return out;
+}
+
+// How many habits this strong would chance alone produce? Somebody who switches a lamp at random moments of a six-hour evening also hits, on
+// some days, the same half hour: the best window is chosen after the fact, among many, and for every lamp of the house. `hits` days out of
+// `total`, inside a window of `width` minutes, `perDay` actions a day, `tested` things looked at. Binomial tail x windows x three choices of days
+// (every day, weekdays, weekend) x things.
+function sfcpChance(hits, total, width, perDay, tested) {
+  const w = Math.min(60, Math.max(20, width)), q = 1 - Math.pow(1 - w / 360, Math.max(1, perDay)); let c = 1, tail = 0;
+  for (let k = 0; k <= total; k++) { if (k >= hits) tail += c * Math.pow(q, k) * Math.pow(1 - q, total - k); c = (c * (total - k)) / (k + 1); }
+  return tail * (720 / w) * 3 * Math.max(1, tested);
 }
 
 // ---- 1. Same action around the same time of day (or the same offset to sunset / sunrise).
 function sfcpTimeHabits(actions, days, o) {
   const out = [], dayset = new Set(days), byKey = new Map(), nWe = days.filter(sfcpWeekend).length, nWd = days.length - nWe;
   for (const a of actions) { const d = sfcpLocalDay(a.t); if (!dayset.has(d)) continue; const k = `${a.e}|${a.s}`, l = byKey.get(k) || []; l.push({ t: a.t, d, m: sfcpMinute(a.t), we: sfcpWeekend(a.t), cause: a.cause }); byKey.set(k, l); }
+  const tested = [...byKey.values()].filter((l) => new Set(l.map((x) => x.d)).size >= o.minDays).length;
   for (const [key, all] of byKey) {
     if (new Set(all.map((x) => x.d)).size < o.minDays) continue;
     let rest = all.slice();
@@ -123,9 +154,10 @@ function sfcpTimeHabits(actions, days, o) {
       { const mm = occ.map((x) => (x.m + best.shift) % 1440).sort((a, b) => a - b); if (sfcpQuantile(mm, 0.9) - sfcpQuantile(mm, 0.1) < 2) continue; }   // to the minute every day: a timer, not a person
       const used = occ.filter((x) => scope === "all" || (scope === "weekend") === x.we), elig = days.filter((d) => scope === "all" || (scope === "weekend") === sfcpWeekend(d));
       const ms = used.map((x) => (x.m + best.shift) % 1440).sort((a, b) => a - b), med = (sfcpQuantile(ms, 0.5) - best.shift + 1440) % 1440;
+      if (sfcpChance(used.length, elig.length, ms[ms.length - 1] - ms[0], all.filter((x) => scope === "all" || (scope === "weekend") === x.we).length / elig.length, tested) > o.chance) continue;
       const at = (Math.round(med / 5) * 5) % 1440, hitDays = new Set(used.map((x) => x.d)), [e, s] = key.split("|");
       const p = { type: "time", entity: e, state: s, scope, at, spread: Math.round(sfcpQuantile(ms, 0.9) - sfcpQuantile(ms, 0.1)), hits: used.length, total: elig.length,
-        confidence: used.length / elig.length, days: days.map((d) => ({ d, st: !elig.includes(d) ? "na" : hitDays.has(d) ? "hit" : "miss" })), physical: used.filter((x) => x.cause === "physical").length };
+        confidence: used.length / elig.length, days: days.map((d) => ({ d, st: !elig.includes(d) ? "na" : hitDays.has(d) ? "hit" : "miss" })), physical: used.filter((x) => x.cause === "physical").length, acts: used.map((x) => x.t) };
       // Does the habit follow the sun better than the clock? (lights at dusk drift by more than an hour over a month)
       if (isFinite(o.lat) && isFinite(o.lon) && used.length >= o.minDays) {
         for (const ev of ["sunset", "sunrise"]) {
@@ -180,7 +212,8 @@ function sfcpFollowHabits(actions, contexts, o, changes) {
     const delays = list.map((x) => (x.tb - x.ta) / 1000).sort((a, b) => a - b);
     if (sfcpQuantile(delays, 0.5) < 2) continue;
     out.push({ type: "follow", entity: be, state: bs, trigger: { entity: ae, state: as }, band, hits: band ? Math.round(conf * total) : list.length, total, confidence: Math.min(1, conf),
-      coverage: list.length / (nB.get(bk) || list.length), delay: Math.round(sfcpQuantile(delays, 0.5)), lastDays: [...new Set(list.map((x) => x.d))].sort((a, b) => a - b) });
+      coverage: list.length / (nB.get(bk) || list.length), delay: Math.round(sfcpQuantile(delays, 0.5)), lastDays: [...new Set(list.map((x) => x.d))].sort((a, b) => a - b),
+      acts: list.filter((x) => !band || (x.m >= band.from && x.m <= band.to)).map((x) => x.tb) });
   }
   // One action explained by two states of the same trigger (the door opens, then closes, then the light goes on): keep the state that
   // explains it most often, and on a tie the one that comes first (the cause, not the next step of the same event).
@@ -197,34 +230,58 @@ function sfcpDurationHabits(changes, o) {
   for (const c of changes) { if (!["light", "switch", "fan", "input_boolean"].includes(sfcpDomain(c.e))) continue; const l = per.get(c.e) || []; l.push(c); per.set(c.e, l); }
   for (const [e, list] of per) {
     const manual = [], every = []; let on = null;
-    for (const c of list) { if (c.s === "on") on = c; else if (c.s === "off" && on) { const min = (c.t - on.t) / 60000; every.push(min); if (c.cause === "human" || (o.physical === true && c.cause === "physical")) manual.push({ min, d: sfcpLocalDay(c.t) }); on = null; } }
+    for (const c of list) { if (c.s === "on") on = c; else if (c.s === "off" && on) { const min = (c.t - on.t) / 60000; every.push(min); if (c.cause === "human" || (o.physical === true && c.cause === "physical")) manual.push({ min, t: c.t, d: sfcpLocalDay(c.t) }); on = null; } }
     if (manual.length < o.minDays || new Set(manual.map((x) => x.d)).size < Math.min(o.minDays, 4)) continue;
     const ms = manual.map((x) => x.min).sort((a, b) => a - b), med = sfcpQuantile(ms, 0.5), q1 = sfcpQuantile(ms, 0.25), q3 = sfcpQuantile(ms, 0.75);
     if (!(med >= 2 && med <= 360) || (q3 - q1) / med > 0.6) continue;
     if (sfcpQuantile(ms, 0.9) - sfcpQuantile(ms, 0.1) < 1) continue;   // always the same duration to the minute: a timer or a script, not a person
     const after = Math.max(1, med < 10 ? Math.ceil(q3) : Math.ceil(q3 / 5) * 5);   // a little after the usual moment, never before it
     out.push({ type: "duration", entity: e, state: "off", after, median: Math.round(med), low: Math.round(q1), high: Math.round(q3), hits: manual.length, total: every.length,
-      confidence: ms.filter((m) => m <= after).length / ms.length, wouldAct: every.filter((m) => m > after).length, lastDays: [...new Set(manual.map((x) => x.d))].sort((a, b) => a - b) });
+      confidence: ms.filter((m) => m <= after).length / ms.length, wouldAct: every.filter((m) => m > after).length, lastDays: [...new Set(manual.map((x) => x.d))].sort((a, b) => a - b), acts: manual.map((x) => x.t) });
   }
   return out;
 }
 
-// Everything together. input = { events, contexts, t0, t1, lat, lon, options }. Returns { proposals, stats }.
+// Identity of a proposal: the automations made from it carry it. The hour is part of it, so that two habits of the same lamp stay apart.
+function sfcpPid(p, scope, hour) {
+  return sfcpHash([p.type === "sun" ? "time" : p.type, p.entity, p.state, p.trigger ? `${p.trigger.entity}|${p.trigger.state}` : "", p.type === "time" || p.type === "sun" ? `${scope}|${hour}` : ""].join("~"));
+}
+// Everything together. input = { events, contexts, t0, t1, lat, lon, tz, options }. Returns { proposals, stats }.
+// options.skip: ids already refused (they no longer hide another explanation of the same actions); options.prefer: ids already tried or created
+// (they win over another explanation).
 function sfcpAnalyze(input) {
   input = input && typeof input === "object" ? input : {};
-  const o = { ...SFCP_DEFAULTS, ...((input && input.options) || {}), lat: Number(input && input.lat), lon: Number(input && input.lon) };
-  for (const k of ["minDays", "support", "tolerance", "follow", "followPerson", "confidence", "max"]) if (!(Number(o[k]) > 0)) o[k] = SFCP_DEFAULTS[k];
-  const events = Array.isArray(input && input.events) ? input.events : [], ctx = Array.isArray(input && input.contexts) ? input.contexts : [];
-  const t1 = isFinite(input && input.t1) ? input.t1 : Date.now(), t0 = isFinite(input && input.t0) ? input.t0 : t1 - 21 * SFCP_DAY;
+  SFCP_ZONE = sfcpZone(input.tz);
+  try { return sfcpAnalyzeIn(input); } finally { SFCP_ZONE = null; }
+}
+function sfcpAnalyzeIn(input) {
+  const o = { ...SFCP_DEFAULTS, ...(input.options || {}), lat: Number(input.lat), lon: Number(input.lon) };
+  for (const k of ["minDays", "support", "tolerance", "follow", "followPerson", "confidence", "chance", "max"]) if (!(Number(o[k]) > 0)) o[k] = SFCP_DEFAULTS[k];
+  const events = Array.isArray(input.events) ? input.events : [], ctx = Array.isArray(input.contexts) ? input.contexts : [];
+  const t1 = isFinite(input.t1) ? input.t1 : Date.now(), asked = isFinite(input.t0) ? input.t0 : t1 - 21 * SFCP_DAY;
+  // Home Assistant keeps 10 days unless told otherwise: the days before the first thing it remembers were not observed, they are not days without the habit
+  let first = Infinity; for (const l of [events, ctx]) for (const x of l) if (x && isFinite(x.t) && x.t >= asked && x.t < first) first = x.t;
+  const t0 = isFinite(first) ? Math.max(asked, sfcpLocalDay(first)) : asked;
   const { actions, changes } = sfcpActions(events, o), days = sfcpDays(t0, t1);
   const context = ctx.filter((x) => x && (SFCP_CONTEXT[sfcpDomain(x.e)] || []).includes(x.s));
   let props = days.length >= o.minDays ? [...sfcpTimeHabits(actions, days, o), ...sfcpFollowHabits(actions, context, o, changes), ...sfcpDurationHabits(changes, o)] : [];
   for (const p of props) {
-    p.id = sfcpHash([p.type === "sun" ? "time" : p.type, p.entity, p.state, p.trigger ? `${p.trigger.entity}|${p.trigger.state}` : "", p.type === "time" || p.type === "sun" ? `${p.scope}|${Math.round(p.at / 60)}` : ""].join("~"));
+    const h = Math.round(p.at / 60); p.id = sfcpPid(p, p.scope, h);
+    // a habit moves (19:25, then 19:35) or spreads to the weekend: the ids it may have had before, to find its dry run again
+    if (p.type === "time" || p.type === "sun") {
+      const near = new Set(); for (const sc of [p.scope, "all", "weekdays", "weekend"]) for (const k of [h, h - 1, h + 1]) { const m = (k + 24) % 24; near.add(sfcpPid(p, sc, m)); if (m === 0) near.add(sfcpPid(p, sc, 24)); }
+      near.delete(p.id); p.near = [...near];
+    }
     p.score = p.confidence * Math.log(1 + p.hits) * (p.type === "follow" ? 0.6 + 0.4 * p.coverage : 1);
   }
-  // one action explained twice (a time habit that is really "after the door opens"): both stay, the best first
-  props.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  props.sort((a, b) => b.score - a.score || (a.delay || 0) - (b.delay || 0) || a.id.localeCompare(b.id));
   const seen = new Set(); props = props.filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
+  // One action explained twice ("at 19:25" and "after the door opens"): only the best explanation stays, two automations would do the same thing.
+  const has = (l, p) => Array.isArray(l) && (l.includes(p.id) || (p.near || []).some((n) => l.includes(n) && !seen.has(n))), kept = [];
+  for (const p of [...props.filter((x) => has(o.prefer, x)), ...props.filter((x) => !has(o.prefer, x))]) {
+    const twin = kept.some((q) => q.entity === p.entity && q.state === p.state && !has(o.skip, q) && p.acts.filter((t) => q.acts.includes(t)).length >= p.acts.length * 0.6);
+    if (!twin) kept.push(p);
+  }
+  props = props.filter((p) => kept.includes(p)); for (const p of props) delete p.acts;
   return { proposals: props.slice(0, Math.round(o.max)), stats: { days: days.length, actions: actions.length, human: actions.filter((a) => a.cause === "human").length, physical: actions.filter((a) => a.cause === "physical").length, entities: new Set(actions.map((a) => a.e)).size, found: props.length } };
 }

@@ -48,6 +48,11 @@ Every proposal shows **why**: how many times, out of how many occasions, a strip
   AppDaemon… run as system users) are not habits.
 - Changes with **no context at all** (a wall switch, but just as often an integration syncing or a device coming back online) — unless you
   set `physical: true`.
+- **Coincidences**: somebody who switches ten lamps at random moments also hits the same half hour four weekends out of six. A time habit is
+  only proposed when chance alone is unlikely to produce it, given how many things are looked at.
+- Days Home Assistant does not remember. It keeps **10 days** of history unless you raise `purge_keep_days` in the
+  [recorder](https://www.home-assistant.io/integrations/recorder/) settings: habits are counted on the days that exist. With 10 days, weekend
+  habits cannot be found (there is only one weekend in them); with 21 days or more they can.
 - Things too regular to be a person (to the minute, every day): that is a timer somewhere.
 - Things done together in the same second (a group, a scene): one action, not a habit.
 - Entities that change all the time (screensavers, chargers polling): left out before the full history is read.
@@ -63,7 +68,8 @@ The only way to a real automation (the default, and the recommended one):
    automation itself (a line `sf-copilot-trial-since: …` in its description), so it survives a Home Assistant restart.
 3. **Observation** for `trial_days` days (default 7, 1 to 30). The card shows since when it has been on trial and when it last "would have
    acted". It is not offered for promotion while it is younger than that, turned off, or has never acted since it started.
-4. **Create it for real** = your explicit validation, **two presses** within 4 s. It creates the real automation and removes the trial.
+4. **Create it for real** = your explicit validation, **two presses** within 4 s. It creates the real automation and removes the trial. What is
+   created is **exactly what was tried** (same trigger, same conditions), even if the habit has moved a little since: the card says so.
 5. **Ignore** hides a proposal for you (saved in your Home Assistant user data, so it follows you on every device).
 
 These rules are checked again in the code at the moment of the write (the trial is read back from Home Assistant, not from what the screen
@@ -88,7 +94,8 @@ The engine can still *see* the habit; the safety policy decides what may become 
 | close a cover (shutter, blind…) | allowed, **flagged "sensitive"** | – |
 | **unlock** a door (`lock.unlock`) | **blocked** | `unlock` |
 | **open** a cover (`cover.open_cover`), any kind | **blocked** | `open_cover` |
-| open or close a cover whose `device_class` is `garage`, `gate` or `door` | **blocked** | `open_cover` (to open) **and** `access` |
+| open or close a **garage door, a gate or an entrance door** (cover) | **blocked** | `open_cover` (to open) **and** `access` |
+| switch on or off what **drives** a garage door, a gate or a door latch (switch, input_boolean) | **blocked** | `access` |
 
 Blocked proposals are not offered; the card tells you how many there are and lists them, so that nothing is hidden. Allowed risky actions
 carry a visible ⚠ badge. The policy applies to the dry run too (nothing is "tried" that could not be created).
@@ -98,8 +105,15 @@ type: custom:sf-copilot-card
 allow: [unlock]        # only if you really want it; unknown entries are ignored
 ```
 
-Limit: the card relies on Home Assistant's `device_class` to recognise a garage door. A garage door exposed as a plain cover with no
-class looks like a shutter, and `open_cover` would then allow it. Add such entities to `exclude`.
+How a garage door or a gate is recognised: by Home Assistant's `device_class`, or, when there is none, by its **name** ("Garage door",
+"Portail", "Garagentor", "Cancello"…). A switch whose name says it is a light, a plug, a heater or a camera ("Garage light") is not blocked.
+
+Limit: a motor called "Relay 3", with no class and no telling name, looks like any other switch. **Rename it, or add it to `exclude`.**
+
+## Hours and days
+
+Hours and days are those of your **Home Assistant** (Settings → System → General → time zone), not those of the phone or the computer: the card
+gives the same result when you open it from another country.
 
 ## Permissions
 
@@ -121,11 +135,11 @@ class looks like a shutter, and `open_cover` would then allow it. Add such entit
   no context, other). Nothing is reclassified as human to make a result appear.
 - It reads your existing automations (administrators only: that is an admin API) and compares them with each proposal, on what is
   written in them, never by running them:
-  **duplicate** (same entity, same action, same trigger: same time within 30 min, same sun event, same state trigger, same delay) → the
+  **duplicate** (same entity, same action, same trigger: same time within 30 min, same sun event, same state trigger, same delay, at least on the same days) → the
   proposal is hidden, counted and named, and a real creation is refused if one appears during the dry run (disabled ones do not count);
   **overlap** (acts on the same entity another way, or the opposite) → a ⚠ badge with the automation's name;
-  **maybe** (a script, scene, template, label or blueprint that names the entity) → a ⚠ badge. Device and area targets are resolved with
-  the registry.
+  **maybe** (a script, scene, template, label or blueprint that names the entity) → a ⚠ badge. Device and area targets,
+  and the "Device" actions of the visual editor, are resolved with the registry.
   Limits: at most 400 automations are read; those written in YAML files (`packages/…`, `automations.yaml` entries Home Assistant cannot
   open in its editor) cannot be read, are counted as such, and are only reported as "maybe" when Home Assistant's own search says they
   touch the entity. Templates and scripts are never evaluated. **"Nothing found" is not "no duplicate".** Look at Settings → Automations

@@ -76,7 +76,14 @@ class SfCopilotCard extends HTMLElement {
   // Fail closed: only an explicit is_admin === true is an administrator. (This only decides what the card SHOWS: Home Assistant itself
   // refuses config/automation/config to non-administrators, @require_admin on GET, POST and DELETE.)
   _admin() { const u = this._hass && this._hass.user; return !!u && u.is_admin === true; }
-  _policy() { const h = this._hass; return { allow: this._config.allow, dc: (id) => { const s = h && h.states && h.states[id]; return s && s.attributes ? s.attributes.device_class : undefined; } }; }
+  _policy() { const h = this._hass; return { allow: this._config.allow, dc: (id) => { const s = h && h.states && h.states[id]; return s && s.attributes ? s.attributes.device_class : undefined; }, name: (id) => this._name(id) }; }
+  // The automations made from proposal `p`: by its id, or by one it had before the habit moved (never one that belongs to another current proposal).
+  _mine(p, made) {
+    made = made || this._made(); if (made[p.id]) return made[p.id];
+    const others = new Set(((this._res && this._res.proposals) || []).map((x) => x.id)), k = (p.near || []).find((n) => made[n] && !others.has(n)); return k ? made[k] : {};
+  }
+  _isIgnored(p) { const ign = this._ignored || new Set(), others = new Set(((this._res && this._res.proposals) || []).map((x) => x.id)); return ign.has(p.id) || (p.near || []).some((n) => ign.has(n) && !others.has(n)); }
+  _trialKey(m) { return String(m.trial.id).replace("sf_copilot_trial_", ""); }
 
   // ---------------------------------------------------------------- data
   async _ws(msg) { return this._hass.callWS(msg); }
@@ -108,7 +115,7 @@ class SfCopilotCard extends HTMLElement {
       }
       this._diag = diag;
       const cfg = h.config || {};
-      this._data = { events, contexts, t0, t1: now, lat: cfg.latitude, lon: cfg.longitude };
+      this._data = { events, contexts, t0, t1: now, lat: cfg.latitude, lon: cfg.longitude, tz: cfg.time_zone };
       this._analyze();
     } catch (e) { this._err = String((e && (e.message || e.code)) || e).slice(0, 200); }
     this._busy = false; this._render();
@@ -117,11 +124,11 @@ class SfCopilotCard extends HTMLElement {
   // When each dry run started, from the automation's own description (administrators only: reading it is an admin API). Cached; forgotten when the trial goes.
   async _loadSince() {
     if (!this._hass || !this._admin() || this._sinceBusy) return;
-    const trials = Object.entries(this._made()).filter(([, m]) => m.trial).map(([id]) => id); this._since = this._since || {};
-    for (const id of Object.keys(this._since)) if (!trials.includes(id)) delete this._since[id];
+    const trials = Object.entries(this._made()).filter(([, m]) => m.trial).map(([id]) => id); this._since = this._since || {}; this._tried = this._tried || {};
+    for (const id of Object.keys(this._since)) if (!trials.includes(id)) { delete this._since[id]; delete this._tried[id]; }
     const todo = trials.filter((id) => !(id in this._since)); if (!todo.length) return;
     this._sinceBusy = true;
-    for (const id of todo) { try { const c = await this._get(`sf_copilot_trial_${id}`); this._since[id] = sfcpTrialSince(c && c.description); } catch (e) { this._since[id] = null; } }
+    for (const id of todo) { try { const c = await this._get(`sf_copilot_trial_${id}`); this._since[id] = sfcpTrialSince(c && c.description); this._tried[id] = c; } catch (e) { this._since[id] = null; } }
     this._sinceBusy = false; this._render();
   }
   // Existing automations, read once per scan (administrators only: the config API is admin-only), to tell what a proposal would duplicate.
@@ -136,10 +143,17 @@ class SfCopilotCard extends HTMLElement {
     await Promise.all(Array.from({ length: 6 }, worker));
     const r = { items, unread: lost.size, lost, n: items.length }; if (!fresh) this._autos = r; return r;
   }
-  _reg() { const h = this._hass; return (id) => { const e = h && h.entities && h.entities[id], d = e && e.device_id && h.devices && h.devices[e.device_id]; return { device_id: e && e.device_id, area_id: (e && e.area_id) || (d && d.area_id) }; }; }
+  _reg() { const h = this._hass, ids = this._ids || {}; return (id) => { const e = h && h.entities && h.entities[id], d = e && e.device_id && h.devices && h.devices[e.device_id]; return { id: ids[id], device_id: e && e.device_id, area_id: (e && e.area_id) || (d && d.area_id) }; }; }
+  // An automation made with "Device" names the entity by its registry id, which the frontend does not hold: asked once, only when there is one.
+  async _loadIds() {
+    if (!this._autos || !this._res || !this._autos.items.some((a) => sfcpLeaves(a.config).some(sfcpIsDevice))) return;
+    this._ids = this._ids || {}; const todo = [...new Set(this._res.proposals.map((p) => p.entity))].filter((e) => !(e in this._ids)); if (!todo.length) return;
+    try { const r = (await this._ws({ type: "config/entity_registry/get_entries", entity_ids: todo })) || {}; for (const e of todo) this._ids[e] = r[e] && typeof r[e].id === "string" ? r[e].id : undefined; } catch (err) { /* reported as "maybe" */ }
+  }
   // Automations that cannot be read (written in YAML files, packages…) are still found through Home Assistant's own "related" search, and
   // reported as "maybe": we know they touch the entity, not what they do.
   async _relate() {
+    await this._loadIds();
     if (!this._autos || !this._res || !this._hass.callWS) return; this._rel = this._rel || {};
     const ents = [...new Set(this._res.proposals.map((p) => p.entity))].filter((e) => !(e in this._rel) && this._autos.lost.size);
     for (const e of ents) { try { const r = await this._ws({ type: "search/related", item_type: "entity", item_id: e }); this._rel[e] = r && Array.isArray(r.automation) ? r.automation.filter((x) => typeof x === "string") : []; } catch (err) { this._rel[e] = []; } }
@@ -152,10 +166,10 @@ class SfCopilotCard extends HTMLElement {
     }
   }
   // Habits from the history read once: "less clear habits" only loosens the thresholds, it does not read the history again.
-  // Loose = 4 days instead of 5, half of the days instead of 60 %, one time in two after an event instead of 60 %.
+  // Loose = 4 days instead of 5, half of the days instead of 60 %, one time in two after an event instead of 60 %, and more room left to chance.
   _analyze() {
     if (!this._data) return;
-    const loose = !!this._loose, options = { physical: this._config.physical, max: 30, ...(loose ? { minDays: 4, support: 0.45, confidence: 0.5 } : {}) };
+    const loose = !!this._loose, options = { physical: this._config.physical, max: 30, skip: [...(this._ignored || [])], prefer: Object.keys(this._made()), ...(loose ? { minDays: 4, support: 0.45, confidence: 0.5, chance: 0.5 } : {}) };
     this._res = sfcpAnalyze({ ...this._data, options }); this._res.at = this._data.t1; this._res.loose = loose; this._cover(); if (this._autos && this._rel) this._relate().then(() => { this._cover(); this._render(); });
   }
   // Ignored proposals: per Home Assistant user (frontend user data, follows the person on every device), browser storage as a fallback.
@@ -163,6 +177,7 @@ class SfCopilotCard extends HTMLElement {
     this._ignored = new Set();
     try { const r = await this._ws({ type: "frontend/get_user_data", key: "sf_copilot" }); const v = r && r.value; if (v && Array.isArray(v.ignored)) this._ignored = new Set(v.ignored.filter((x) => typeof x === "string").slice(0, 500)); }
     catch (e) { try { const v = JSON.parse(localStorage.getItem("sf-copilot-ignored") || "[]"); if (Array.isArray(v)) this._ignored = new Set(v.filter((x) => typeof x === "string")); } catch (e2) { /* no storage */ } }
+    if (this._data && this._ignored.size) this._analyze();
     this._render();
   }
   async _saveIgnored() {
@@ -203,9 +218,10 @@ class SfCopilotCard extends HTMLElement {
   async _get(id) { try { return await this._hass.callApi("GET", `config/automation/config/${id}`); } catch (e) { if (e && e.status_code === 404) return null; throw e; } }
   // Is the dry run of `p` old enough and has it acted? Read from Home Assistant at the moment of the call, never from what the card showed.
   async _trialVerdict(p) {
-    const m = this._made()[p.id], t = m && m.trial; if (!t) return this._t("trialFirst");
-    const cfg = await this._get(`sf_copilot_trial_${p.id}`), since = sfcpTrialSince(cfg && cfg.description); if (since === null) return this._t("trialUnknown");
-    this._since = this._since || {}; this._since[p.id] = since;
+    const m = this._mine(p), t = m.trial; if (!t) return this._t("trialFirst");
+    const key = this._trialKey(m), cfg = await this._get(t.id), since = sfcpTrialSince(cfg && cfg.description); if (since === null) return this._t("trialUnknown");
+    this._since = this._since || {}; this._since[key] = since; this._tried = this._tried || {}; this._tried[key] = cfg;
+    if (!sfcpPromote(p, cfg, this._policy())) return this._t("trialEdited");
     const days = this._config.trial_days, left = Math.ceil((since + days * SFCP_DAY - Date.now()) / SFCP_DAY);
     if (left > 0) return this._t("trialYoung", { n: days });
     if (t.state !== "on") return this._t("trialOff");
@@ -215,11 +231,13 @@ class SfCopilotCard extends HTMLElement {
   // The only place that writes. Fails closed: unknown admin status, blocked action, existing automation, dry run missing or too young.
   async _save(p, mode) {
     if (!this._admin()) throw new Error(this._hass && this._hass.user ? this._t("noAdmin") : this._t("noAdminUnknown"));
-    const since = mode === "trial" ? Date.now() : 0, cfg = this._cfg(p, mode, since); if (!cfg) throw new Error(this._t("blocked"));
+    const since = mode === "trial" ? Date.now() : 0, mine = this._mine(p); let cfg = this._cfg(p, mode, since); if (!cfg) throw new Error(this._t("blocked"));
     const id = `sf_copilot_${mode === "trial" ? "trial_" : ""}${p.id}`;
     if (mode === "real" && this._config.require_trial) { const why = await this._trialVerdict(p); if (why) throw new Error(why); }
+    // what becomes real is what was tried, even when the habit has moved since
+    if (mode === "real" && mine.trial) { cfg = sfcpPromote(p, await this._get(mine.trial.id), this._policy()); if (!cfg) throw new Error(this._t("trialEdited")); }
     if (mode === "real") {   // an automation made since the proposal appeared may already do the same: read them again, now
-      const fresh = await this._loadAutos(true), dup = fresh && sfcpOverlap(p, fresh.items, { reg: this._reg() }).duplicate.find((d) => !d.off);
+      const fresh = await this._loadAutos(true); await this._loadIds(); const dup = fresh && sfcpOverlap(p, fresh.items, { reg: this._reg() }).duplicate.find((d) => !d.off);
       if (dup) throw new Error(this._t("coveredErr", { a: dup.alias }));
     }
     if (await this._get(id)) throw new Error(this._t("exists"));   // never replace an automation that is already there (maybe edited by hand)
@@ -235,21 +253,21 @@ class SfCopilotCard extends HTMLElement {
     }
     this._armed = null; if (this._armT) { clearTimeout(this._armT); this._armT = null; }
     this._doing = p.id; this._fail = null; this._render();
-    const made = this._made()[p.id] || {};
+    const made = this._mine(p);
     try {
       if (kind !== "ignore" && !this._admin()) throw new Error(this._hass.user ? this._t("noAdmin") : this._t("noAdminUnknown"));   // permissions can change after the card was loaded
       if (kind === "trial") await this._save(p, "trial");
       else if (kind === "stop" && made.trial && SFCP_OWN.test(made.trial.id)) await this._hass.callApi("DELETE", `config/automation/config/${made.trial.id}`);
       else if (kind === "create") await this._save(p, "real");
       else if (kind === "promote") { await this._save(p, "real"); if (made.trial && SFCP_OWN.test(made.trial.id)) await this._hass.callApi("DELETE", `config/automation/config/${made.trial.id}`); }
-      else if (kind === "ignore") { this._ignored = this._ignored || new Set(); this._ignored.add(p.id); await this._saveIgnored(); }
+      else if (kind === "ignore") { this._ignored = this._ignored || new Set(); this._ignored.add(p.id); await this._saveIgnored(); this._analyze(); }
     } catch (e) { this._fail = { id: p.id, msg: String((e && (e.body && e.body.message || e.message)) || e).slice(0, 160) }; }
     this._doing = null; this._render();
   }
   // Why a dry run cannot be promoted yet ("" when it can). Display only: _save asks Home Assistant again before writing anything.
   _left(p, m) {
     if (!this._config.require_trial || !m.trial) return "";
-    const since = this._since && this._since[p.id]; if (!since) return this._t("trialUnknown");
+    const since = this._since && this._since[this._trialKey(m)]; if (!since) return this._t("trialUnknown");
     const left = Math.ceil((since + this._config.trial_days * SFCP_DAY - Date.now()) / SFCP_DAY);
     if (left > 0) return this._t("trialLeft", { n: left });
     if (m.trial.state !== "on") return this._t("trialOff");
@@ -267,12 +285,12 @@ class SfCopilotCard extends HTMLElement {
     else if (this._err) body = `<div class="msg err" role="alert">${this._esc(this._t("error", { e: this._err }))}</div><div class="acts" style="margin-left:0"><button data-k="rescan">${this._esc(this._t("retry"))}</button></div>`;
     else if (!this._res) body = `<div class="msg" role="status">${this._esc(this._step || this._t("loading"))}</div>`;
     else {
-      const made = this._made(), ign = this._ignored || new Set(), admin = this._admin(), policy = this._policy();
+      const all0 = this._made(), made = Object.fromEntries(this._res.proposals.map((p) => [p.id, this._mine(p, all0)]).filter(([, m]) => m.real || m.trial)), admin = this._admin(), policy = this._policy();
       const known = this._res.proposals.filter((p) => sfcpAction(p.entity, p.state) && this._hass.states[p.entity]), risk = (p) => sfcpRisk(p.entity, p.state, policy);
       const cov = (p) => (this._cov && this._cov[p.id]) || { duplicate: [], overlap: [], unknown: [] }, active = (p) => cov(p).duplicate.filter((d) => !d.off);
       const safe = known.filter((p) => risk(p).level !== "blocked"), blocked = known.filter((p) => risk(p).level === "blocked");
       const covered = safe.filter((p) => active(p).length && !made[p.id]), all = safe.filter((p) => !covered.includes(p));
-      const shown = all.filter((p) => !ign.has(p.id) || made[p.id]).slice(0, this._config.max), nIgn = all.filter((p) => ign.has(p.id) && !made[p.id]).length;
+      const shown = all.filter((p) => !this._isIgnored(p) || made[p.id]).slice(0, this._config.max), nIgn = all.filter((p) => this._isIgnored(p) && !made[p.id]).length;
       const st = this._res.stats;
       if (!shown.length) body = `<div class="msg">${this._esc(this._t(this._res.loose ? "emptyLoose" : "empty"))}<br>${this._esc(st.days < 5 ? this._t("emptyFew", { m: 5 }) : this._t("emptyWhy", { n: st.actions, d: st.days }))}</div>`;
       for (const p of shown) {
@@ -287,13 +305,14 @@ class SfCopilotCard extends HTMLElement {
         const rk = risk(p), flag = rk.level === "sensitive" ? "riskSensitive" : rk.level === "notice" ? "riskNotice" : "";
         const cv = cov(p), names = (l) => l.map((d) => d.alias).slice(0, 3).join(", ");
         const ovl = [...(cv.duplicate.length ? [cv.duplicate] : []), ...(cv.overlap.length ? [cv.overlap] : [])].map((l) => `<div class="badge warn">⚠ ${this._esc(this._t("overlapBadge", { a: names(l) }))}</div>`).join("") + (cv.unknown.length ? `<div class="badge warn">⚠ ${this._esc(this._t("unknownBadge", { a: names(cv.unknown) }))}</div>` : "");
-        const badge = ovl + (flag ? `<div class="badge warn">⚠ ${this._esc(this._t(flag))}</div>` : "") + (m.real ? `<div class="badge">✓ ${this._esc(this._t("created"))}</div>` : m.trial ? `<div class="badge">${this._esc(this._t("trying", { a: this._ago(m.trial.since) }))} · ${this._esc(m.trial.last ? this._t("wouldHave", { a: this._ago(m.trial.last) }) : this._t("neverYet"))}${admin && this._left(p, m) ? " · " + this._esc(this._left(p, m)) : ""}</div>` : "");
+        const badge0 = ovl + (flag ? `<div class="badge warn">⚠ ${this._esc(this._t(flag))}</div>` : "") + (m.real ? `<div class="badge">✓ ${this._esc(this._t("created"))}</div>` : m.trial ? `<div class="badge">${this._esc(this._t("trying", { a: this._ago(m.trial.since) }))} · ${this._esc(m.trial.last ? this._t("wouldHave", { a: this._ago(m.trial.last) }) : this._t("neverYet"))}${admin && this._left(p, m) ? " · " + this._esc(this._left(p, m)) : ""}</div>` : "");
         const strip = p.days ? `<div class="strip" aria-hidden="true">${p.days.map((x) => `<i class="${x.st}"></i>`).join("")}</div>` : "";
-        const yaml = sfcpYaml(this._cfg(p, "real") || {});
+        const tried = m.trial && this._tried ? sfcpPromote(p, this._tried[this._trialKey(m)], policy) : null, now = this._cfg(p, "real") || {}, yaml = sfcpYaml(tried || now);
+        const moved = tried && JSON.stringify(tried.triggers.map((t) => [t.at, t.event, t.offset])) !== JSON.stringify((now.triggers || []).map((t) => [t.at, t.event, t.offset])) ? `<div class="badge">${this._esc(this._t("trialMoved", { a: tried.alias }))}</div>` : "";
         body += `<div class="p ${cls}"><div class="ti"><ha-icon icon="${icon}"></ha-icon><span>${this._esc(this._sentence(p))}</span></div>
           <div class="ev">${this._esc(this._evidence(p))}</div>${strip}
           <div class="cf"><span>${this._esc(this._t("conf"))}</span><span class="tr"><b style="width:${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))}%"></b></span><span>${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))} %</span></div>
-          ${badge}${this._fail && this._fail.id === p.id ? `<div class="badge err" role="alert">${this._esc(this._t("failed", { e: this._fail.msg }))}</div>` : ""}
+          ${badge0}${moved}${this._fail && this._fail.id === p.id ? `<div class="badge err" role="alert">${this._esc(this._t("failed", { e: this._fail.msg }))}</div>` : ""}
           ${acts ? `<div class="acts">${acts}</div>` : ""}<details><summary>${this._esc(this._t("yaml"))}</summary><pre>${this._esc(yaml)}</pre></details></div>`;
       }
       const notes = [];
@@ -324,7 +343,7 @@ class SfCopilotCard extends HTMLElement {
       ev.stopPropagation(); const k = b.dataset.k;
       if (k === "rescan") { this._res = null; this._data = null; this._scan(); return; }
       if (k === "loose") { this._loose = !this._loose; this._analyze(); this._render(); return; }
-      if (k === "unignore") { this._ignored = new Set(); this._saveIgnored(); this._render(); return; }
+      if (k === "unignore") { this._ignored = new Set(); this._saveIgnored(); this._analyze(); this._render(); return; }
       if (k === "open") { this._more(b.dataset.e); return; }
       const p = this._res && this._res.proposals.find((x) => x.id === b.dataset.id); this._do(k, p, b);
     }));
