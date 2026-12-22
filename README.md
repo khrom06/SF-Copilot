@@ -96,7 +96,7 @@ Every proposal shows **why**: how many times, out of how many occasions, a strip
   editor (`physical: true`).
 - **Coincidences**: somebody who switches ten lamps at random moments also hits the same half hour now and then. A time or a duration is only
   proposed when chance alone is unlikely to produce it, given how many things are looked at. In simulated homes with no routine at all, about
-  one in ten still gets a proposal; more when a lamp is used every evening within the same three or four hours, because numbers alone cannot tell
+  one in ten still gets a proposal; more when a lamp is used every evening within the same three to six hours, because numbers alone cannot tell
   this from a habit. Read the number of days, and let the dry run check it.
 - Days Home Assistant does not remember. **Out of the box, Home Assistant keeps 10 days, so the card works on 10 days.** That is enough
   for weekday habits; the examples on this page use a longer history. To find weekend
