@@ -349,6 +349,9 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
   { const h = makeHass({ lang: "en" }); h.formatEntityName = () => "   "; const el = mount({}, h); await until(() => el._res);
     ok(el._name("light.desk") === "Desk lamp" && el._name("light.hall") === "Hall light", "an empty formatEntityName result falls back to friendly_name");
     h.states["light.plain"] = S("off", {}); h.states["light.plain"].entity_id = "light.plain"; delete h.formatEntityName; ok(el._name("light.plain") === "plain" && el._name("light.desk") === "Desk lamp", "no formatEntityName, no friendly_name: object id"); el.remove(); }
+  // 8 bis. The configuration is changed while the history is being read (the editor does it): the result is that of the new one.
+  { const h = makeHass(), el = mount({ days: 21 }, h); await wait(0); el.setConfig({ type: "custom:sf-copilot-card", days: 21, exclude: ["light.desk"] }); await until(() => el._res && !el._busy); await wait(30);
+    ok(!/Desk lamp/.test(txt(el)) && /Hall light/.test(txt(el)), "a configuration changed during the reading is applied: " + txt(el).slice(0, 200)); el.remove(); }
   // 9. Configuration: the one-line configuration is complete; the picker stub adds nothing; a typo in `exclude` is said out loud.
   { const C = customElements.get("sf-copilot-card"); ok(JSON.stringify(C.getStubConfig({ states: {} }, [])) === "{}", "stub: the default configuration");
     const h = makeHass({ lang: "en" }), el = mount(C.getStubConfig(), h); await until(() => el._res); ok(!el.shadowRoot.querySelector(".err") && /Desk lamp/.test(txt(el)), "a card with the stub configuration works"); el.remove(); }

@@ -112,20 +112,23 @@ function sfcpDays(t0, t1) {
 
 // P(at least `hits` out of `total`) when each one has the probability `q`.
 function sfcpTail(hits, total, q) { let c = 1, tail = 0; for (let k = 0; k <= total; k++) { if (k >= hits) tail += c * Math.pow(q, k) * Math.pow(1 - q, total - k); c = (c * (total - k)) / (k + 1); } return tail; }
+// P(a chi-square variable with `k` degrees of freedom <= x), by the series of the incomplete gamma function.
+function sfcpChi(x, k) {
+  const a = k / 2, z = x / 2; if (!(z > 0)) return 0;
+  let g = a % 1 ? Math.sqrt(Math.PI) : 1; for (let i = a % 1 ? 0.5 : 1; i <= a; i++) g *= i;   // gamma(a + 1)
+  let term = 1, sum = 1; for (let n = 1; n < 200 && term > sum * 1e-9; n++) { term *= z / (a + n); sum += term; }
+  return Math.min(1, (Math.pow(z, a) * Math.exp(-z) * sum) / g);
+}
 // How many habits this strong would chance alone produce? Somebody who switches a lamp at random moments of a six-hour evening also hits, on
 // some days, the same half hour: the best window is chosen after the fact, among many, and for every lamp of the house. `hits` days out of
-// `total`, inside a window of `width` minutes, `perDay` actions a day, `tested` things looked at, `range` the part of the day when the thing is
-// used at all, in minutes. Binomial tail x windows x three choices of days (every day, weekdays, weekend) x things.
-function sfcpChance(hits, total, width, perDay, tested, range) {
-  const w = Math.min(60, Math.max(20, width)), r = Math.min(360, Math.max(w, range)), q = 1 - Math.pow(1 - w / r, Math.max(1, perDay));
-  return sfcpTail(hits, total, q) * (720 / w) * 3 * Math.max(1, tested);
-}
-// The part of the day (minutes) in which a thing is used: the shortest stretch of the clock that holds 80 % of the moments `ms`, a little widened.
-// Under an hour and a quarter everything it does is around one moment: that is the habit itself, not a place where chance could wander (360).
-function sfcpUseRange(ms) {
-  const v = ms.slice().sort((a, b) => a - b), n = v.length, k = Math.ceil(n * 0.8); if (n < 2) return 360;
-  let best = 1440; for (let i = 0; i < n; i++) { const j = i + k - 1, d = j < n ? v[j] - v[i] : v[j - n] + 1440 - v[i]; if (d < best) best = d; }
-  return best * 1.25 < 75 ? 360 : best * 1.25;
+// `total`, inside a window of `width` minutes, `perDay` actions a day, `tested` things looked at, `around` = the other actions, per day, in the hour before
+// and the hour after the window: when the thing is used just as much there (a short evening), the window is nothing special.
+// Limit: a thing used once or twice every evening, always within the same three or four hours, does come on around the same hour most days. Numbers
+// alone cannot tell this from a habit (being stricter loses real ones): it is proposed, with its count of days, and the person decides.
+// Binomial tail x windows x three choices of days (every day, weekdays, weekend) x things.
+function sfcpChance(hits, total, width, perDay, tested, around) {
+  const w = Math.min(60, Math.max(20, width)), base = 1 - Math.pow(1 - w / 360, Math.max(1, perDay)), near = 1 - Math.exp((-around * w) / 120);
+  return sfcpTail(hits, total, Math.max(base, near)) * (720 / w) * 3 * Math.max(1, tested);
 }
 
 // ---- 1. Same action around the same time of day (or the same offset to sunset / sunrise).
@@ -163,7 +166,8 @@ function sfcpTimeHabits(actions, days, o) {
       const used = occ.filter((x) => scope === "all" || (scope === "weekend") === x.we), elig = days.filter((d) => scope === "all" || (scope === "weekend") === sfcpWeekend(d));
       const ms = used.map((x) => (x.m + best.shift) % 1440).sort((a, b) => a - b), med = (sfcpQuantile(ms, 0.5) - best.shift + 1440) % 1440;
       const mine = all.filter((x) => scope === "all" || (scope === "weekend") === x.we);
-      if (sfcpChance(used.length, elig.length, ms[ms.length - 1] - ms[0], mine.length / elig.length, tested, sfcpUseRange((mine.length < 10 ? all : mine).map((x) => x.m))) > o.chance) continue;
+      const lo = ms[0], hi = ms[ms.length - 1], around = all.filter((x) => { const m = (x.m + best.shift) % 1440; return (m < lo && m >= lo - 60) || (m > hi && m <= hi + 60); }).length;
+      if (sfcpChance(used.length, elig.length, hi - lo, Math.max(mine.length / elig.length, all.length / days.length), tested, around / days.length) > o.chance) continue;
       const at = (Math.round(med / 5) * 5) % 1440, hitDays = new Set(used.map((x) => x.d)), [e, s] = key.split("|");
       const p = { type: "time", entity: e, state: s, scope, at, spread: Math.round(sfcpQuantile(ms, 0.9) - sfcpQuantile(ms, 0.1)), hits: used.length, total: elig.length,
         confidence: used.length / elig.length, days: days.map((d) => ({ d, st: !elig.includes(d) ? "na" : hitDays.has(d) ? "hit" : "miss" })), physical: used.filter((x) => x.cause === "physical").length, acts: used.map((x) => x.t) };
@@ -244,8 +248,10 @@ function sfcpDurationHabits(changes, o) {
     if (manual.length < o.minDays || new Set(manual.map((x) => x.d)).size < Math.min(o.minDays, 4)) continue;
     const ms = manual.map((x) => x.min).sort((a, b) => a - b), med = sfcpQuantile(ms, 0.5), q1 = sfcpQuantile(ms, 0.25), q3 = sfcpQuantile(ms, 0.75);
     if (!(med >= 2 && med <= 360) || (q3 - q1) / med > 0.6) continue;
-    // somebody who switches a lamp off at any moment also has a median: the durations must gather around it (within a quarter) more than chance would
-    const close = ms.filter((m) => Math.abs(m - med) <= Math.max(2, med * 0.25)).length; if (close / ms.length < 0.5 || sfcpTail(close, ms.length, 0.35) * Math.max(1, tested) > o.chance) continue;
+    // Somebody who switches a lamp off at any moment also has a median: the durations must gather around it more than chance would (any duration from
+    // nothing to twice the median). Two ways to see it: many of them within a quarter of the median, or a small spread of all of them.
+    const close = ms.filter((m) => Math.abs(m - med) <= Math.max(2, med * 0.25)).length, spread = ms.reduce((a, m) => a + (m - med) * (m - med), 0) / ((med * med) / 3);
+    if (close / ms.length < 0.5 || Math.min(sfcpTail(close, ms.length, 0.35), sfcpChi(spread, ms.length - 1)) * Math.max(1, tested) > o.chance) continue;
     if (sfcpQuantile(ms, 0.9) - sfcpQuantile(ms, 0.1) < 1) continue;   // always the same duration to the minute: a timer or a script, not a person
     const after = Math.max(1, med < 10 ? Math.ceil(q3) : Math.ceil(q3 / 5) * 5);   // a little after the usual moment, never before it
     out.push({ type: "duration", entity: e, state: "off", after, median: Math.round(med), low: Math.round(q1), high: Math.round(q3), hits: manual.length, total: every.length,

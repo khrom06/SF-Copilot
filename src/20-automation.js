@@ -29,8 +29,9 @@ function sfcpAction(entity, state) {
 //   allowed: lights, switches, fans, input_booleans on/off, lock.lock.
 const SFCP_ALLOW = ["unlock", "open_cover", "access"], SFCP_ACCESS_CLASSES = ["garage", "gate", "door"];
 // Names of what opens onto the street, in the languages of the SF cards, and the words that show the switch is only a light or a plug nearby.
-const SFCP_GATE = /(^| )(garages?|garaje|garagem|garaz|garaz\w*|garaget|gates?|portail|portails|portillon|barriere|barrier|\w*(garagen|roll|hof|einfahrts|schiebe|garten)tor|tor|cancello|cancelletto|serranda|basculante|porton|portao|brama|bramy|furtka|poort|garagedeur|garageport|garage ?(doors?|opener)\w*|serrure|gache|ouvre (porte|portail)|door (opener|strike|lock)|turoffner|apriporta|abrepuertas)( |$)|гараж|ворот|калитк|车库|大门|車庫/;
+const SFCP_GATE = /(^| )(garages?|garaje|garagem|garaz|garaz\w*|garaget|gates?|portail|portails|portillon|barriere|barrier|\w*(garagen|roll|hof|einfahrts|schiebe|garten)tor|garagen?tur|sectionnelle|sectional|ouverture (porte|portail|portillon|garage)|tor|cancello|cancelletto|serranda|basculante|porton|portao|brama|bramy|furtka|poort|garagedeur|garageport|garage ?(doors?|opener)\w*|serrure|gache|ouvre (porte|portail)|door (opener|strike|lock)|turoffner|apriporta|abrepuertas)( |$)|гараж|ворот|калитк|车库|大门|車庫/;
 const SFCP_NEARBY = /(^| )(lights?|lamps?|lumieres?|lampes?|eclairage|spots?|leds?|licht|lichter|lampen?|beleuchtung|luz|luces|luci|luce|lampada|swiatlo|oswietlenie|verlichting|plugs?|sockets?|outlets?|prises?|steckdose|enchufe|presa|tomada|gniazdko|stopcontact|heater|chauffage|radiateur|heizung|fan|ventilateur|freezer|congelateur|fridge|frigo|camera|charger|chargeur|wallbox|sirene?|chime|sonnette|pumps?|pompes?|pumpe|bomba|pompa|compresse?u?r|compressor|kompressor|compresor|kompresor)( |$)|свет|розетк|灯|燈|插座/;
+const SFCP_MOTOR = /(^| )(moteur|motor|motore|motorisation|silnik|opener|ouverture|ouvre|offner|apertura|abertura)( |$)|мотор|привод|电机/;   // the plug that drives the gate, not the one next to it
 const SFCP_GATE_COVER = /(^| )(port|grind)( |$)/;   // a gate in Swedish, Danish, Norwegian, but also a network or USB port: only for a cover
 function sfcpWords(v) { return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ł/g, "l").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/(\p{L})(\p{N})/gu, "$1 $2").trim(); }
 // Does this entity open or close a way into the house?
@@ -38,8 +39,11 @@ function sfcpAccess(entity, policy) {
   const d = sfcpDomain(entity), dc = policy && typeof policy.dc === "function" ? policy.dc(entity) : undefined;
   if (d === "cover" && dc) return SFCP_ACCESS_CLASSES.includes(dc);
   if (!["cover", "switch", "input_boolean"].includes(d)) return false;
-  // the id and the name are read apart: a "smart plug" called "Garage door" drives the door
-  return [String(entity).split(".")[1], policy && typeof policy.name === "function" ? policy.name(entity) : ""].map(sfcpWords).some((w) => (d === "cover" ? SFCP_GATE.test(w) || SFCP_GATE_COVER.test(w) : SFCP_GATE.test(w) && !SFCP_NEARBY.test(w)));
+  // The id and the name are read apart: a "smart plug" called "Garage door" drives the door. But a name that says "garage light" or "garage plug"
+  // settles it, whatever the id. A plain "Plug 4" does not.
+  const words = [String(entity).split(".")[1], policy && typeof policy.name === "function" ? policy.name(entity) : ""].map(sfcpWords), beside = (w) => SFCP_NEARBY.test(w) && !SFCP_MOTOR.test(w);
+  if (d !== "cover" && beside(words[1]) && SFCP_GATE.test(words[1])) return false;
+  return words.some((w) => (d === "cover" ? SFCP_GATE.test(w) || SFCP_GATE_COVER.test(w) : SFCP_GATE.test(w) && !beside(w)));
 }
 // policy = { allow: ["unlock", …], dc: (entity_id) => device_class | undefined, name: (entity_id) => the name shown }. No policy = nothing allowed.
 function sfcpRisk(entity, state, policy) {

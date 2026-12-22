@@ -50,7 +50,8 @@ Every proposal shows **why**: how many times, out of how many occasions, a strip
   set `physical: true`.
 - **Coincidences**: somebody who switches ten lamps at random moments also hits the same half hour now and then. A time or a duration is only
   proposed when chance alone is unlikely to produce it, given how many things are looked at. In simulated homes with no routine at all, about
-  one in ten at most still gets a proposal: read the evidence, and let the dry run check it.
+  one in ten still gets a proposal; more when a lamp is used every evening within the same three or four hours, because numbers alone cannot tell
+  this from a habit. Read the number of days, and let the dry run check it.
 - Days Home Assistant does not remember. **Home Assistant only remembers the last 10 days.** That is enough for weekday habits. To find weekend
   habits it must keep 21 days or more: this is changed in the file `configuration.yaml` (example below), then restart. The `days` option of the
   card does not change it. More days take more room on the disk.

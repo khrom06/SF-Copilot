@@ -93,7 +93,7 @@ class SfCopilotCard extends HTMLElement {
   async _ws(msg) { return this._hass.callWS(msg); }
   async _scan() {
     if (this._busy || !this._hass || !this._hass.callWS) return;
-    this._busy = true; this._err = null; this._autos = null; this._cov = null; this._step = this._t("loading"); this._render();
+    const asked = this._config; this._busy = true; this._err = null; this._autos = null; this._cov = null; this._step = this._t("loading"); this._render();
     try {
       const h = this._hass, ex = new Set(this._config.exclude), reg = h.entities || {}, now = Date.now(), t0 = now - this._config.days * SFCP_DAY;
       const visible = (id) => !ex.has(id) && !(reg[id] && (reg[id].hidden || reg[id].entity_category));
@@ -122,7 +122,8 @@ class SfCopilotCard extends HTMLElement {
       this._data = { events, contexts, t0, t1: now, lat: cfg.latitude, lon: cfg.longitude, tz: cfg.time_zone };
       this._analyze();
     } catch (e) { this._err = String((e && (e.message || e.code)) || e).slice(0, 200); }
-    this._busy = false; this._render();
+    this._busy = false; if (asked !== this._config) { this._res = null; return this._scan(); }   // the configuration changed meanwhile
+    this._render();
     this._loadAutos().then((r) => r && this._relate().then(() => { this._cover(); this._render(); }), () => {});
   }
   // When each dry run started, from the automation's own description (administrators only: reading it is an admin API). Cached; forgotten when the trial goes.
