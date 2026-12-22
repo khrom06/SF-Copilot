@@ -3,6 +3,10 @@
 Earlier versions (0.1.x, 0.2.0): see the [releases](https://github.com/khrom06/SF-Copilot/releases) and the git history.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-22
+**Fewer false habits, exactly the automation you tried, and now in eleven languages.**
+
 **What you need to do:** nothing. Dry runs in progress go on, with their start date. Some proposals may disappear: they were probably chance, not habits.
 
 ### Added
