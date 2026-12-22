@@ -50,6 +50,7 @@ function makeHass(opts = {}) {
       if (opts.wsFail) throw new Error("logbook down");
       if (m.type === "logbook/get_events") { const a = Date.parse(m.start_time) / 1000, b = Date.parse(m.end_time) / 1000, ids = new Set(m.entity_ids); return HIST.filter((x) => ids.has(x.entity_id) && x.when >= a && x.when <= b); }
       if (m.type === "search/related") { if (opts.relatedFails) throw new Error("not allowed"); return { automation: (opts.related || {})[m.item_id] || [] }; }
+      if (m.type === "config/entity_registry/get_entries") return Object.fromEntries(m.entity_ids.map((id) => [id, (opts.registry || {})[id] ? { entity_id: id, id: opts.registry[id] } : null]));
       if (m.type === "frontend/get_user_data") return { value: log.userData };
       if (m.type === "frontend/set_user_data") { log.userData = m.value; return null; }
       throw new Error("unknown " + m.type); },
@@ -69,7 +70,7 @@ const proposal = (el, re) => el._res.proposals.find((x) => el._sentence(x) && re
 // a dry run as Home Assistant would show it: the automation entity (state, last run) and its stored config (start date in the description)
 function trialOf(h, id, o = {}) {
   const since = o.since ?? NOW - 8 * DAY;
-  if (o.config !== false) h.__log.configs[`sf_copilot_trial_${id}`] = { alias: "SF Copilot · x", description: "d" + (o.marker === false ? "" : "\nsf-copilot-trial-since: " + new Date(since).toISOString()), triggers: [], actions: [] };
+  if (o.config !== false) h.__log.configs[`sf_copilot_trial_${id}`] = { alias: "SF Copilot · x", description: "d" + (o.marker === false ? "" : "\nsf-copilot-trial-since: " + new Date(since).toISOString()), triggers: [{ trigger: "time", at: o.at || "19:20:00" }], conditions: [], actions: [{ action: "logbook.log", data: { name: "SF Copilot", message: "x", entity_id: o.entity || "light.desk" } }], mode: "single" };
   h.states = { ...h.states, "automation.sf_copilot_trial": { entity_id: "automation.sf_copilot_trial", state: o.state || "on", attributes: { id: `sf_copilot_trial_${id}`, last_triggered: o.last === null ? null : new Date(o.last ?? NOW - 2 * 3600000).toISOString() }, last_changed: new Date(o.changed ?? since).toISOString() } };
 }
 // an automation that already exists in the fake Home Assistant (entity, and the config the admin API returns for its id)
@@ -142,6 +143,33 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
     pc().querySelector('[data-k="promote"]').click(); await until(() => h.__log.api.length === 2); await idle(el);
     ok(h.__log.api[0].method === "POST" && h.__log.api[0].path === `config/automation/config/sf_copilot_${id}` && h.__log.api[0].body.actions[0].action === "light.turn_on" && h.__log.api[1].method === "DELETE" && h.__log.api[1].path === `config/automation/config/sf_copilot_trial_${id}`, "promote: create the real one, then delete the trial");
     el.remove(); }
+  // 2c-1. The habit has moved since the dry run (another hour, so another id): the dry run is still found, and what is created is what was tried.
+  { const h = makeHass(), el = mount({}, h); await until(() => el._res);
+    const pc = () => card(el, /Desk lamp/), p = proposal(el, /Desk lamp/), old = p.near[0];
+    trialOf(h, old, { at: "19:00:00" }); el.hass = { ...h }; await until(() => el._since && el._since[old]); await wait(40);
+    ok(pc().classList.contains("trial") && pc().querySelector('[data-k="promote"]') && !pc().querySelector('[data-k="trial"]'), "a dry run made before the habit moved is still attached to it");
+    ok(/19:00/.test(pc().querySelector("pre").textContent), "the automation shown is the one that was tried: " + pc().querySelector("pre").textContent.slice(0, 200));
+    pc().querySelector('[data-k="promote"]').click(); await wait(30); pc().querySelector('[data-k="promote"]').click(); await until(() => h.__log.api.length === 2); await idle(el);
+    const c = h.__log.api[0]; ok(c && c.body.triggers[0].at === "19:00:00" && c.body.actions[0].action === "light.turn_on" && !/trial-since/.test(c.body.description), "promotion creates what was tried, got " + JSON.stringify(c && c.body));
+    ok(h.__log.api[1] && h.__log.api[1].path === `config/automation/config/sf_copilot_trial_${old}`, "promotion deletes the dry run it came from"); el.remove(); }
+  // 2c-1b. Another habit of the same lamp is not this one: neither its dry run, nor its automation, nor its refusal.
+  { const h = makeHass(), el = mount({}, h); await until(() => el._res);
+    const p = proposal(el, /Desk lamp/), old = p.near[0]; trialOf(h, old, { at: "18:10:00" }); el.hass = { ...h }; await until(() => el._since && old in el._since); await wait(40);
+    ok(!card(el, /Desk lamp/).classList.contains("trial") && card(el, /Desk lamp/).querySelector('[data-k="trial"]'), "a dry run an hour earlier belongs to another habit");
+    el._ignored = new Set([old]); el._about = { [old]: { at: 18 * 60, scope: p.scope } }; ok(!el._isIgnored(p), "a refusal of another hour does not hide this one");
+    el._about = { [old]: { at: p.at - 10, scope: p.scope } }; ok(el._isIgnored(p), "a refused habit that has moved a little stays refused"); el.remove(); }
+  // 2c-2. A dry run whose action was edited by hand is not promoted.
+  { const h = makeHass(), el = mount({}, h); await until(() => el._res); const id = pid(el, /Desk lamp/), p = proposal(el, /Desk lamp/);
+    trialOf(h, id); h.__log.configs[`sf_copilot_trial_${id}`].actions = [{ action: "light.turn_off", target: { entity_id: "light.hall" } }]; el.hass = { ...h }; await wait(60);
+    let err = null; try { await el._save(p, "real"); } catch (e) { err = e; } ok(err && /modifié/.test(err.message) && !h.__log.api.length, "an edited dry run is refused, got " + (err && err.message)); el.remove(); }
+  // 2c-3. Template code in a device name is never sent to Home Assistant as a template.
+  { const h = makeHass({ evilName: "Desk lamp {{ states('person.alex') }}" }), el = mount({}, h); await until(() => el._res);
+    card(el, /Desk lamp/).querySelector('[data-k="trial"]').click(); await until(() => h.__log.api.length === 1); await idle(el);
+    const m = h.__log.api[0] && h.__log.api[0].body.actions[0].data.message; ok(m && !/\{[{%#]/.test(m), "dry run: the message sent holds no template, got " + m); el.remove(); }
+  // 2c-4. An automation made in the editor with a "device" action (registry id of the entity) covers the proposal.
+  { const h = makeHass({ registry: { "light.desk": "0123abcd" } }); h.entities = { "light.desk": { entity_id: "light.desk", device_id: "dev1" } };
+    autoOf(h, "dev_auto", { triggers: [{ trigger: "time", at: "19:20:00" }], actions: [{ type: "turn_on", device_id: "dev1", entity_id: "0123abcd", domain: "light" }] }, { name: "Desk by device" });
+    const el = mount({}, h); await until(() => el._res); ok(await until(() => !card(el, /Desk lamp/)), "a device action counts as already covered"); el.remove(); }
   // 2d. The rule holds in the code, not only in the buttons: every way of reaching a real creation without a good dry run is refused.
   { const cases = [
       ["no dry run at all", (h, id) => {}, /Lancez d'abord un essai/],
@@ -259,7 +287,7 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
     { const h = makeHass({ extra }), el = mount({}, h); await until(() => el._res); await wait(30); const t = txt(el), dg = el._diag;
       ok(/Allumer Bea lamp à (19:5|20:)/.test(t) && /Allumer Desk lamp/.test(t), "two linked users both get their habits: " + t.slice(0, 300)); ok(!/Carl lamp/.test(t.replace(/Carl lamp[^]*?$/, "")) || !card(el, /Carl lamp/), "an account with no person is not turned into a human");
       ok(dg && dg.cause.human > 20 && dg.why.unlinked_user >= 14 && dg.unlinked.size === 2 && dg.humans === 2 && dg.me === true, "the detection is counted by cause: " + JSON.stringify(dg && { c: dg.cause, w: dg.why, u: dg.unlinked.size }));
-      ok(/Détection : \d+ humaines · \d+ automatiques · \d+ physiques/.test(t) && /faits par un compte sans personne associée/.test(t) && /événements faits par un compte sans personne associée \(ignorés\)/.test(t), "the details explain what was ignored: " + t.slice(-600)); ok(!el.shadowRoot.querySelector('[role="alert"]'), "no warning when the configuration is sound"); el.remove(); }
+      ok(/Compté : \d+ par vous ou vos proches · \d+ automatiques · \d+ non signées/.test(t) && /faits par un compte sans personne associée/.test(t) && /événements faits par un compte sans personne associée \(ignorés\)/.test(t), "the details explain what was ignored: " + t.slice(-600)); ok(!el.shadowRoot.querySelector('[role="alert"]'), "no warning when the configuration is sound"); el.remove(); }
     // nobody is linked: a clear warning instead of a silent empty card
     { const h = makeHass(), el0 = null; for (const k of Object.keys(h.states)) if (k.startsWith("person.")) delete h.states[k]; const el = mount({}, h); await until(() => el._res); await wait(30);
       ok(/Aucune entité « person » n'est reliée/.test(txt(el)) && el.shadowRoot.querySelector('[role="alert"]') && /Aucune habitude/.test(txt(el)) && el._diag.humans === 0, "no person linked: a warning, not just an empty result: " + txt(el).slice(0, 400)); el.remove(); }
@@ -321,6 +349,9 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
   { const h = makeHass({ lang: "en" }); h.formatEntityName = () => "   "; const el = mount({}, h); await until(() => el._res);
     ok(el._name("light.desk") === "Desk lamp" && el._name("light.hall") === "Hall light", "an empty formatEntityName result falls back to friendly_name");
     h.states["light.plain"] = S("off", {}); h.states["light.plain"].entity_id = "light.plain"; delete h.formatEntityName; ok(el._name("light.plain") === "plain" && el._name("light.desk") === "Desk lamp", "no formatEntityName, no friendly_name: object id"); el.remove(); }
+  // 8 bis. The configuration is changed while the history is being read (the editor does it): the result is that of the new one.
+  { const h = makeHass(), el = mount({ days: 21 }, h); await wait(0); el.setConfig({ type: "custom:sf-copilot-card", days: 21, exclude: ["light.desk"] }); await until(() => el._res && !el._busy); await wait(30);
+    ok(!/Desk lamp/.test(txt(el)) && /Hall light/.test(txt(el)), "a configuration changed during the reading is applied: " + txt(el).slice(0, 200)); el.remove(); }
   // 9. Configuration: the one-line configuration is complete; the picker stub adds nothing; a typo in `exclude` is said out loud.
   { const C = customElements.get("sf-copilot-card"); ok(JSON.stringify(C.getStubConfig({ states: {} }, [])) === "{}", "stub: the default configuration");
     const h = makeHass({ lang: "en" }), el = mount(C.getStubConfig(), h); await until(() => el._res); ok(!el.shadowRoot.querySelector(".err") && /Desk lamp/.test(txt(el)), "a card with the stub configuration works"); el.remove(); }

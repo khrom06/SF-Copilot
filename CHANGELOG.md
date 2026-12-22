@@ -3,6 +3,24 @@
 Earlier versions (0.1.x, 0.2.0): see the [releases](https://github.com/khrom06/SF-Copilot/releases) and the git history.
 
 ## [Unreleased]
+**What you need to do:** nothing. Dry runs in progress go on, with their start date. Some proposals may disappear: they were probably chance, not habits.
+
+### Fixed
+- **The automation created is now exactly the one you tried**, even if your habit has changed a little since. A dry run edited by hand is refused.
+- **Fewer false habits.** The card used to propose things you did at random times, or switched off after a random time. This is now rare, but it can still happen with a lamp used every evening. Check the number of days shown, and let the dry run confirm.
+- **Nothing was found with Home Assistant's default history (10 days).** The days it does not remember counted as days without the habit.
+- **A gate or a garage door driven by a plain switch or a smart plug is recognised by its name** ("Garage door", "Portail1"…) and blocked, like a cover without a device class. Network and USB ports are not mistaken for gates, nor a "Garage light" or a "Garage plug", whatever their id.
+- **Two habits of the same lamp stay apart** (6:55 on weekdays, 8:20 at the weekend): creating, trying or ignoring one no longer hides the other.
+- A dry run stays attached to its proposal when the habit moves by up to half an hour. Before, it could lose its *Stop* and *Create* buttons.
+- A device with a strange name could cause a wrong message during the dry run (its name was read as a template).
+- A shutter or a lock used from the app now counts as an action by a person.
+- The same action is proposed once, with its best explanation, instead of up to four times.
+- A configuration changed while the card was reading the history was ignored.
+- The number of days shown is the number of days Home Assistant really remembers; the line that explains how the actions were counted uses plain words and the same number as the title.
+- README: installation first, uninstall, technical details at the end.
+- Hours and days follow Home Assistant's time zone, not the browser's.
+- Automations started by a sensor no longer start when that sensor only comes back online.
+- Existing automations: "Device" actions of the visual editor are recognised; a weekday and a weekend automation together count as "every day"; one that only runs at the weekend no longer hides a weekday proposal; disabled triggers and actions are not counted.
 
 ## [0.3.0] - 2026-12-20
 ### Added

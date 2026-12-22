@@ -76,13 +76,24 @@ class SfCopilotCard extends HTMLElement {
   // Fail closed: only an explicit is_admin === true is an administrator. (This only decides what the card SHOWS: Home Assistant itself
   // refuses config/automation/config to non-administrators, @require_admin on GET, POST and DELETE.)
   _admin() { const u = this._hass && this._hass.user; return !!u && u.is_admin === true; }
-  _policy() { const h = this._hass; return { allow: this._config.allow, dc: (id) => { const s = h && h.states && h.states[id]; return s && s.attributes ? s.attributes.device_class : undefined; } }; }
+  _policy() { const h = this._hass; return { allow: this._config.allow, dc: (id) => { const s = h && h.states && h.states[id]; return s && s.attributes ? s.attributes.device_class : undefined; }, name: (id) => this._name(id) }; }
+  // The automations made from proposal `p`: by its id, or by one it had before the habit moved. A neighbour counts only when its hour and its days
+  // fit (read from the automation itself): the 6:55 lamp of the weekdays is not the 8:20 lamp of the weekend. Never one that belongs to another proposal.
+  _near(p, ok) { const others = new Set(((this._res && this._res.proposals) || []).map((x) => x.id)); return (p.near || []).find((n) => !others.has(n) && ok(n)); }
+  _mine(p, made) {
+    made = made || this._made(); if (made[p.id]) return made[p.id];
+    const k = this._near(p, (n) => made[n] && (made[n].trial ? sfcpSameHabit(p, sfcpHabitOf((this._tried || {})[n])) : sfcpSameHabit(p, sfcpHabitOf((this._real || {})[n]), true))); return k ? made[k] : {};
+  }
+  _isIgnored(p) { const ign = this._ignored || new Set(); return ign.has(p.id) || !!this._near(p, (n) => ign.has(n) && sfcpSameHabit(p, (this._about || {})[n])); }
+  // Hour and days behind every id the card knows (dry runs, created automations, refusals).
+  _known() { const out = { ...(this._about || {}) }; for (const l of [this._real, this._tried]) for (const [id, c] of Object.entries(l || {})) { const i = sfcpHabitOf(c); if (i) out[id] = i; } return out; }
+  _trialKey(m) { return String(m.trial.id).replace("sf_copilot_trial_", ""); }
 
   // ---------------------------------------------------------------- data
   async _ws(msg) { return this._hass.callWS(msg); }
   async _scan() {
     if (this._busy || !this._hass || !this._hass.callWS) return;
-    this._busy = true; this._err = null; this._autos = null; this._cov = null; this._step = this._t("loading"); this._render();
+    const asked = this._config; this._busy = true; this._err = null; this._autos = null; this._cov = null; this._step = this._t("loading"); this._render();
     try {
       const h = this._hass, ex = new Set(this._config.exclude), reg = h.entities || {}, now = Date.now(), t0 = now - this._config.days * SFCP_DAY;
       const visible = (id) => !ex.has(id) && !(reg[id] && (reg[id].hidden || reg[id].entity_category));
@@ -108,21 +119,24 @@ class SfCopilotCard extends HTMLElement {
       }
       this._diag = diag;
       const cfg = h.config || {};
-      this._data = { events, contexts, t0, t1: now, lat: cfg.latitude, lon: cfg.longitude };
+      this._data = { events, contexts, t0, t1: now, lat: cfg.latitude, lon: cfg.longitude, tz: cfg.time_zone };
       this._analyze();
     } catch (e) { this._err = String((e && (e.message || e.code)) || e).slice(0, 200); }
-    this._busy = false; this._render();
+    this._busy = false; if (asked !== this._config) { this._res = null; return this._scan(); }   // the configuration changed meanwhile
+    this._render();
     this._loadAutos().then((r) => r && this._relate().then(() => { this._cover(); this._render(); }), () => {});
   }
   // When each dry run started, from the automation's own description (administrators only: reading it is an admin API). Cached; forgotten when the trial goes.
   async _loadSince() {
     if (!this._hass || !this._admin() || this._sinceBusy) return;
-    const trials = Object.entries(this._made()).filter(([, m]) => m.trial).map(([id]) => id); this._since = this._since || {};
-    for (const id of Object.keys(this._since)) if (!trials.includes(id)) delete this._since[id];
-    const todo = trials.filter((id) => !(id in this._since)); if (!todo.length) return;
+    const made = Object.entries(this._made()), trials = made.filter(([, m]) => m.trial).map(([id]) => id), reals = made.filter(([, m]) => m.real).map(([id]) => id); this._since = this._since || {}; this._tried = this._tried || {}; this._real = this._real || {};
+    for (const id of Object.keys(this._real)) if (!reals.includes(id)) delete this._real[id];
+    for (const id of Object.keys(this._since)) if (!trials.includes(id)) { delete this._since[id]; delete this._tried[id]; }
+    const todo = trials.filter((id) => !(id in this._since)), todoR = reals.filter((id) => !(id in this._real)); if (!todo.length && !todoR.length) return;
     this._sinceBusy = true;
-    for (const id of todo) { try { const c = await this._get(`sf_copilot_trial_${id}`); this._since[id] = sfcpTrialSince(c && c.description); } catch (e) { this._since[id] = null; } }
-    this._sinceBusy = false; this._render();
+    for (const id of todoR) { try { this._real[id] = await this._get(`sf_copilot_${id}`); } catch (e) { this._real[id] = null; } }
+    for (const id of todo) { try { const c = await this._get(`sf_copilot_trial_${id}`); this._since[id] = sfcpTrialSince(c && c.description); this._tried[id] = c; } catch (e) { this._since[id] = null; } }
+    this._sinceBusy = false; this._analyze(); this._render();   // a habit that has moved can now be tied to its automation
   }
   // Existing automations, read once per scan (administrators only: the config API is admin-only), to tell what a proposal would duplicate.
   // Reads at most 400, six at a time; the ones without an id (YAML) cannot be read and are counted, never guessed.
@@ -136,10 +150,17 @@ class SfCopilotCard extends HTMLElement {
     await Promise.all(Array.from({ length: 6 }, worker));
     const r = { items, unread: lost.size, lost, n: items.length }; if (!fresh) this._autos = r; return r;
   }
-  _reg() { const h = this._hass; return (id) => { const e = h && h.entities && h.entities[id], d = e && e.device_id && h.devices && h.devices[e.device_id]; return { device_id: e && e.device_id, area_id: (e && e.area_id) || (d && d.area_id) }; }; }
+  _reg() { const h = this._hass, ids = this._ids || {}; return (id) => { const e = h && h.entities && h.entities[id], d = e && e.device_id && h.devices && h.devices[e.device_id]; return { id: ids[id], device_id: e && e.device_id, area_id: (e && e.area_id) || (d && d.area_id) }; }; }
+  // An automation made with "Device" names the entity by its registry id, which the frontend does not hold: asked once, only when there is one.
+  async _loadIds(items) {
+    items = items || (this._autos && this._autos.items); if (!items || !this._res || !items.some((a) => sfcpLeaves(a.config).some(sfcpIsDevice))) return;
+    this._ids = this._ids || {}; const todo = [...new Set(this._res.proposals.map((p) => p.entity))].filter((e) => !(e in this._ids)); if (!todo.length) return;
+    try { const r = (await this._ws({ type: "config/entity_registry/get_entries", entity_ids: todo })) || {}; for (const e of todo) this._ids[e] = r[e] && typeof r[e].id === "string" ? r[e].id : undefined; } catch (err) { /* reported as "maybe" */ }
+  }
   // Automations that cannot be read (written in YAML files, packages…) are still found through Home Assistant's own "related" search, and
   // reported as "maybe": we know they touch the entity, not what they do.
   async _relate() {
+    await this._loadIds();
     if (!this._autos || !this._res || !this._hass.callWS) return; this._rel = this._rel || {};
     const ents = [...new Set(this._res.proposals.map((p) => p.entity))].filter((e) => !(e in this._rel) && this._autos.lost.size);
     for (const e of ents) { try { const r = await this._ws({ type: "search/related", item_type: "entity", item_id: e }); this._rel[e] = r && Array.isArray(r.automation) ? r.automation.filter((x) => typeof x === "string") : []; } catch (err) { this._rel[e] = []; } }
@@ -152,23 +173,25 @@ class SfCopilotCard extends HTMLElement {
     }
   }
   // Habits from the history read once: "less clear habits" only loosens the thresholds, it does not read the history again.
-  // Loose = 4 days instead of 5, half of the days instead of 60 %, one time in two after an event instead of 60 %.
+  // Loose = 4 days instead of 5, half of the days instead of 60 %, one time in two after an event instead of 60 %, and more room left to chance.
   _analyze() {
     if (!this._data) return;
-    const loose = !!this._loose, options = { physical: this._config.physical, max: 30, ...(loose ? { minDays: 4, support: 0.45, confidence: 0.5 } : {}) };
+    const loose = !!this._loose, options = { physical: this._config.physical, max: 30, skip: [...(this._ignored || [])], prefer: Object.keys(this._made()), known: this._known(), ...(loose ? { minDays: 4, support: 0.45, confidence: 0.5, chance: 0.5 } : {}) };
     this._res = sfcpAnalyze({ ...this._data, options }); this._res.at = this._data.t1; this._res.loose = loose; this._cover(); if (this._autos && this._rel) this._relate().then(() => { this._cover(); this._render(); });
   }
   // Ignored proposals: per Home Assistant user (frontend user data, follows the person on every device), browser storage as a fallback.
   async _loadIgnored() {
-    this._ignored = new Set();
-    try { const r = await this._ws({ type: "frontend/get_user_data", key: "sf_copilot" }); const v = r && r.value; if (v && Array.isArray(v.ignored)) this._ignored = new Set(v.ignored.filter((x) => typeof x === "string").slice(0, 500)); }
-    catch (e) { try { const v = JSON.parse(localStorage.getItem("sf-copilot-ignored") || "[]"); if (Array.isArray(v)) this._ignored = new Set(v.filter((x) => typeof x === "string")); } catch (e2) { /* no storage */ } }
+    this._ignored = new Set(); this._about = {};
+    const read = (v) => { const l = Array.isArray(v) ? v : v && Array.isArray(v.ignored) ? v.ignored : null; if (!l) return; this._ignored = new Set(l.filter((x) => typeof x === "string").slice(0, 500)); for (const [k, i] of Object.entries((v && v.about) || {})) if (this._ignored.has(k) && i && typeof i === "object") this._about[k] = i; };
+    try { const r = await this._ws({ type: "frontend/get_user_data", key: "sf_copilot" }); read(r && r.value); }
+    catch (e) { try { read(JSON.parse(localStorage.getItem("sf-copilot-ignored") || "[]")); } catch (e2) { /* no storage */ } }
+    if (this._data && this._ignored.size) this._analyze();
     this._render();
   }
   async _saveIgnored() {
-    const v = [...this._ignored].slice(-500);
-    try { await this._ws({ type: "frontend/set_user_data", key: "sf_copilot", value: { ignored: v } }); }
-    catch (e) { try { localStorage.setItem("sf-copilot-ignored", JSON.stringify(v)); } catch (e2) { /* no storage */ } }
+    const v = [...this._ignored].slice(-500), value = { ignored: v, about: Object.fromEntries(v.filter((k) => (this._about || {})[k]).map((k) => [k, this._about[k]])) };
+    try { await this._ws({ type: "frontend/set_user_data", key: "sf_copilot", value }); }
+    catch (e) { try { localStorage.setItem("sf-copilot-ignored", JSON.stringify(value)); } catch (e2) { /* no storage */ } }
   }
 
   // ---------------------------------------------------------------- texts
@@ -203,9 +226,10 @@ class SfCopilotCard extends HTMLElement {
   async _get(id) { try { return await this._hass.callApi("GET", `config/automation/config/${id}`); } catch (e) { if (e && e.status_code === 404) return null; throw e; } }
   // Is the dry run of `p` old enough and has it acted? Read from Home Assistant at the moment of the call, never from what the card showed.
   async _trialVerdict(p) {
-    const m = this._made()[p.id], t = m && m.trial; if (!t) return this._t("trialFirst");
-    const cfg = await this._get(`sf_copilot_trial_${p.id}`), since = sfcpTrialSince(cfg && cfg.description); if (since === null) return this._t("trialUnknown");
-    this._since = this._since || {}; this._since[p.id] = since;
+    const m = this._mine(p), t = m.trial; if (!t) return this._t("trialFirst");
+    const key = this._trialKey(m), cfg = await this._get(t.id), since = sfcpTrialSince(cfg && cfg.description); if (since === null) return this._t("trialUnknown");
+    this._since = this._since || {}; this._since[key] = since; this._tried = this._tried || {}; this._tried[key] = cfg;
+    if (!sfcpPromote(p, cfg, this._policy())) return this._t("trialEdited");
     const days = this._config.trial_days, left = Math.ceil((since + days * SFCP_DAY - Date.now()) / SFCP_DAY);
     if (left > 0) return this._t("trialYoung", { n: days });
     if (t.state !== "on") return this._t("trialOff");
@@ -215,11 +239,13 @@ class SfCopilotCard extends HTMLElement {
   // The only place that writes. Fails closed: unknown admin status, blocked action, existing automation, dry run missing or too young.
   async _save(p, mode) {
     if (!this._admin()) throw new Error(this._hass && this._hass.user ? this._t("noAdmin") : this._t("noAdminUnknown"));
-    const since = mode === "trial" ? Date.now() : 0, cfg = this._cfg(p, mode, since); if (!cfg) throw new Error(this._t("blocked"));
+    const since = mode === "trial" ? Date.now() : 0, mine = this._mine(p); let cfg = this._cfg(p, mode, since); if (!cfg) throw new Error(this._t("blocked"));
     const id = `sf_copilot_${mode === "trial" ? "trial_" : ""}${p.id}`;
     if (mode === "real" && this._config.require_trial) { const why = await this._trialVerdict(p); if (why) throw new Error(why); }
+    // what becomes real is what was tried, even when the habit has moved since
+    if (mode === "real" && mine.trial) { cfg = sfcpPromote(p, await this._get(mine.trial.id), this._policy()); if (!cfg) throw new Error(this._t("trialEdited")); }
     if (mode === "real") {   // an automation made since the proposal appeared may already do the same: read them again, now
-      const fresh = await this._loadAutos(true), dup = fresh && sfcpOverlap(p, fresh.items, { reg: this._reg() }).duplicate.find((d) => !d.off);
+      const fresh = await this._loadAutos(true); await this._loadIds(fresh && fresh.items); const dup = fresh && sfcpOverlap(p, fresh.items, { reg: this._reg() }).duplicate.find((d) => !d.off);
       if (dup) throw new Error(this._t("coveredErr", { a: dup.alias }));
     }
     if (await this._get(id)) throw new Error(this._t("exists"));   // never replace an automation that is already there (maybe edited by hand)
@@ -235,21 +261,21 @@ class SfCopilotCard extends HTMLElement {
     }
     this._armed = null; if (this._armT) { clearTimeout(this._armT); this._armT = null; }
     this._doing = p.id; this._fail = null; this._render();
-    const made = this._made()[p.id] || {};
+    const made = this._mine(p);
     try {
       if (kind !== "ignore" && !this._admin()) throw new Error(this._hass.user ? this._t("noAdmin") : this._t("noAdminUnknown"));   // permissions can change after the card was loaded
       if (kind === "trial") await this._save(p, "trial");
       else if (kind === "stop" && made.trial && SFCP_OWN.test(made.trial.id)) await this._hass.callApi("DELETE", `config/automation/config/${made.trial.id}`);
       else if (kind === "create") await this._save(p, "real");
       else if (kind === "promote") { await this._save(p, "real"); if (made.trial && SFCP_OWN.test(made.trial.id)) await this._hass.callApi("DELETE", `config/automation/config/${made.trial.id}`); }
-      else if (kind === "ignore") { this._ignored = this._ignored || new Set(); this._ignored.add(p.id); await this._saveIgnored(); }
+      else if (kind === "ignore") { this._ignored = this._ignored || new Set(); this._ignored.add(p.id); { const i = sfcpHabitInfo(p); if (i) (this._about = this._about || {})[p.id] = i; } await this._saveIgnored(); this._analyze(); }
     } catch (e) { this._fail = { id: p.id, msg: String((e && (e.body && e.body.message || e.message)) || e).slice(0, 160) }; }
     this._doing = null; this._render();
   }
   // Why a dry run cannot be promoted yet ("" when it can). Display only: _save asks Home Assistant again before writing anything.
   _left(p, m) {
     if (!this._config.require_trial || !m.trial) return "";
-    const since = this._since && this._since[p.id]; if (!since) return this._t("trialUnknown");
+    const since = this._since && this._since[this._trialKey(m)]; if (!since) return this._t("trialUnknown");
     const left = Math.ceil((since + this._config.trial_days * SFCP_DAY - Date.now()) / SFCP_DAY);
     if (left > 0) return this._t("trialLeft", { n: left });
     if (m.trial.state !== "on") return this._t("trialOff");
@@ -267,12 +293,12 @@ class SfCopilotCard extends HTMLElement {
     else if (this._err) body = `<div class="msg err" role="alert">${this._esc(this._t("error", { e: this._err }))}</div><div class="acts" style="margin-left:0"><button data-k="rescan">${this._esc(this._t("retry"))}</button></div>`;
     else if (!this._res) body = `<div class="msg" role="status">${this._esc(this._step || this._t("loading"))}</div>`;
     else {
-      const made = this._made(), ign = this._ignored || new Set(), admin = this._admin(), policy = this._policy();
+      const all0 = this._made(), made = Object.fromEntries(this._res.proposals.map((p) => [p.id, this._mine(p, all0)]).filter(([, m]) => m.real || m.trial)), admin = this._admin(), policy = this._policy();
       const known = this._res.proposals.filter((p) => sfcpAction(p.entity, p.state) && this._hass.states[p.entity]), risk = (p) => sfcpRisk(p.entity, p.state, policy);
       const cov = (p) => (this._cov && this._cov[p.id]) || { duplicate: [], overlap: [], unknown: [] }, active = (p) => cov(p).duplicate.filter((d) => !d.off);
       const safe = known.filter((p) => risk(p).level !== "blocked"), blocked = known.filter((p) => risk(p).level === "blocked");
       const covered = safe.filter((p) => active(p).length && !made[p.id]), all = safe.filter((p) => !covered.includes(p));
-      const shown = all.filter((p) => !ign.has(p.id) || made[p.id]).slice(0, this._config.max), nIgn = all.filter((p) => ign.has(p.id) && !made[p.id]).length;
+      const shown = all.filter((p) => !this._isIgnored(p) || made[p.id]).slice(0, this._config.max), nIgn = all.filter((p) => this._isIgnored(p) && !made[p.id]).length;
       const st = this._res.stats;
       if (!shown.length) body = `<div class="msg">${this._esc(this._t(this._res.loose ? "emptyLoose" : "empty"))}<br>${this._esc(st.days < 5 ? this._t("emptyFew", { m: 5 }) : this._t("emptyWhy", { n: st.actions, d: st.days }))}</div>`;
       for (const p of shown) {
@@ -287,13 +313,14 @@ class SfCopilotCard extends HTMLElement {
         const rk = risk(p), flag = rk.level === "sensitive" ? "riskSensitive" : rk.level === "notice" ? "riskNotice" : "";
         const cv = cov(p), names = (l) => l.map((d) => d.alias).slice(0, 3).join(", ");
         const ovl = [...(cv.duplicate.length ? [cv.duplicate] : []), ...(cv.overlap.length ? [cv.overlap] : [])].map((l) => `<div class="badge warn">⚠ ${this._esc(this._t("overlapBadge", { a: names(l) }))}</div>`).join("") + (cv.unknown.length ? `<div class="badge warn">⚠ ${this._esc(this._t("unknownBadge", { a: names(cv.unknown) }))}</div>` : "");
-        const badge = ovl + (flag ? `<div class="badge warn">⚠ ${this._esc(this._t(flag))}</div>` : "") + (m.real ? `<div class="badge">✓ ${this._esc(this._t("created"))}</div>` : m.trial ? `<div class="badge">${this._esc(this._t("trying", { a: this._ago(m.trial.since) }))} · ${this._esc(m.trial.last ? this._t("wouldHave", { a: this._ago(m.trial.last) }) : this._t("neverYet"))}${admin && this._left(p, m) ? " · " + this._esc(this._left(p, m)) : ""}</div>` : "");
+        const badge0 = ovl + (flag ? `<div class="badge warn">⚠ ${this._esc(this._t(flag))}</div>` : "") + (m.real ? `<div class="badge">✓ ${this._esc(this._t("created"))}</div>` : m.trial ? `<div class="badge">${this._esc(this._t("trying", { a: this._ago(m.trial.since) }))} · ${this._esc(m.trial.last ? this._t("wouldHave", { a: this._ago(m.trial.last) }) : this._t("neverYet"))}${admin && this._left(p, m) ? " · " + this._esc(this._left(p, m)) : ""}</div>` : "");
         const strip = p.days ? `<div class="strip" aria-hidden="true">${p.days.map((x) => `<i class="${x.st}"></i>`).join("")}</div>` : "";
-        const yaml = sfcpYaml(this._cfg(p, "real") || {});
+        const tried = m.trial && this._tried ? sfcpPromote(p, this._tried[this._trialKey(m)], policy) : null, now = this._cfg(p, "real") || {}, yaml = sfcpYaml(tried || now);
+        const moment = (c) => JSON.stringify([(c.triggers || []).map((t) => [t.at, t.event, t.offset]), (c.triggers || []).map((t) => sfcpActiveDays(c, t))]), moved = tried && moment(tried) !== moment(now) ? `<div class="badge">${this._esc(this._t("trialMoved", { a: tried.alias }))}</div>` : "";
         body += `<div class="p ${cls}"><div class="ti"><ha-icon icon="${icon}"></ha-icon><span>${this._esc(this._sentence(p))}</span></div>
           <div class="ev">${this._esc(this._evidence(p))}</div>${strip}
           <div class="cf"><span>${this._esc(this._t("conf"))}</span><span class="tr"><b style="width:${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))}%"></b></span><span>${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))} %</span></div>
-          ${badge}${this._fail && this._fail.id === p.id ? `<div class="badge err" role="alert">${this._esc(this._t("failed", { e: this._fail.msg }))}</div>` : ""}
+          ${badge0}${moved}${this._fail && this._fail.id === p.id ? `<div class="badge err" role="alert">${this._esc(this._t("failed", { e: this._fail.msg }))}</div>` : ""}
           ${acts ? `<div class="acts">${acts}</div>` : ""}<details><summary>${this._esc(this._t("yaml"))}</summary><pre>${this._esc(yaml)}</pre></details></div>`;
       }
       const notes = [];
@@ -307,13 +334,13 @@ class SfCopilotCard extends HTMLElement {
         const warn = dg.humans === 0 ? "diagNoPerson" : !dg.me && this._hass.user ? "diagMe" : "";
         if (warn) notes.push(`<span role="alert">${this._esc(this._t(warn))}</span>`);
         const rows = ["human", "automation", "script", "unlinked_user", "physical", "other"].filter((k) => dg.why[k]).map((k) => `${dg.why[k]} ${this._t("why_" + k)}`);
-        notes.push(`<details class="diag"><summary>${this._esc(this._t("diag", { h: dg.cause.human, a: dg.cause.auto, p: dg.cause.physical }))}</summary><div>${this._esc(this._t("diagTitle"))} :<br>${rows.map((r) => this._esc(r)).join("<br>")}${dg.unlinked.size ? "<br>" + this._esc(this._t("diagUnlinked", { n: dg.why.unlinked_user || 0 })) : ""}${!this._config.physical && dg.why.physical ? "<br>" + this._esc(this._t("physIgnored")) : ""}</div></details>`);
+        notes.push(`<details class="diag"><summary>${this._esc(this._t("diag", { h: this._res ? this._res.stats.human : dg.cause.human, a: dg.cause.auto, p: dg.cause.physical }))}</summary><div>${this._esc(this._t("diagTitle"))} :<br>${rows.map((r) => this._esc(r)).join("<br>")}${dg.unlinked.size ? "<br>" + this._esc(this._t("diagUnlinked", { n: dg.why.unlinked_user || 0 })) : ""}${!this._config.physical && dg.why.physical ? "<br>" + this._esc(this._t("physIgnored")) : ""}</div></details>`);
       }
       if (nIgn) notes.push(`<span>${this._esc(this._t("ignored", { n: nIgn }))} · <button data-k="unignore">${this._esc(this._t("showAll"))}</button></span>`);
       notes.push(`<span><button data-k="loose">${this._esc(this._t(this._res.loose ? "strict" : "loose"))}</button> <button data-k="rescan"${this._busy ? " disabled" : ""}>${this._esc(this._t("rescan"))}</button></span>`);
       body += `<div class="foot">${notes.join("")}</div>`;
     }
-    const sub = this._res ? this._esc(this._t("sub", { d: this._config.days, n: this._res.stats.actions })) : "";
+    const sub = this._res ? this._esc(this._t("sub", { d: Math.min(this._config.days, this._res.stats.days + 1), n: this._res.stats.actions })) : "";
     const html = `<style>${SFCP_CSS}</style><div class="hud"><i class="c tl"></i><i class="c br"></i>${head(sub)}${body}</div>`;
     if (html === this._html) return;
     // keep the open "show the automation" panels across re-renders
@@ -324,7 +351,7 @@ class SfCopilotCard extends HTMLElement {
       ev.stopPropagation(); const k = b.dataset.k;
       if (k === "rescan") { this._res = null; this._data = null; this._scan(); return; }
       if (k === "loose") { this._loose = !this._loose; this._analyze(); this._render(); return; }
-      if (k === "unignore") { this._ignored = new Set(); this._saveIgnored(); this._render(); return; }
+      if (k === "unignore") { this._ignored = new Set(); this._saveIgnored(); this._analyze(); this._render(); return; }
       if (k === "open") { this._more(b.dataset.e); return; }
       const p = this._res && this._res.proposals.find((x) => x.id === b.dataset.id); this._do(k, p, b);
     }));
