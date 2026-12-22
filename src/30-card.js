@@ -334,13 +334,13 @@ class SfCopilotCard extends HTMLElement {
         const warn = dg.humans === 0 ? "diagNoPerson" : !dg.me && this._hass.user ? "diagMe" : "";
         if (warn) notes.push(`<span role="alert">${this._esc(this._t(warn))}</span>`);
         const rows = ["human", "automation", "script", "unlinked_user", "physical", "other"].filter((k) => dg.why[k]).map((k) => `${dg.why[k]} ${this._t("why_" + k)}`);
-        notes.push(`<details class="diag"><summary>${this._esc(this._t("diag", { h: dg.cause.human, a: dg.cause.auto, p: dg.cause.physical }))}</summary><div>${this._esc(this._t("diagTitle"))} :<br>${rows.map((r) => this._esc(r)).join("<br>")}${dg.unlinked.size ? "<br>" + this._esc(this._t("diagUnlinked", { n: dg.why.unlinked_user || 0 })) : ""}${!this._config.physical && dg.why.physical ? "<br>" + this._esc(this._t("physIgnored")) : ""}</div></details>`);
+        notes.push(`<details class="diag"><summary>${this._esc(this._t("diag", { h: this._res ? this._res.stats.human : dg.cause.human, a: dg.cause.auto, p: dg.cause.physical }))}</summary><div>${this._esc(this._t("diagTitle"))} :<br>${rows.map((r) => this._esc(r)).join("<br>")}${dg.unlinked.size ? "<br>" + this._esc(this._t("diagUnlinked", { n: dg.why.unlinked_user || 0 })) : ""}${!this._config.physical && dg.why.physical ? "<br>" + this._esc(this._t("physIgnored")) : ""}</div></details>`);
       }
       if (nIgn) notes.push(`<span>${this._esc(this._t("ignored", { n: nIgn }))} · <button data-k="unignore">${this._esc(this._t("showAll"))}</button></span>`);
       notes.push(`<span><button data-k="loose">${this._esc(this._t(this._res.loose ? "strict" : "loose"))}</button> <button data-k="rescan"${this._busy ? " disabled" : ""}>${this._esc(this._t("rescan"))}</button></span>`);
       body += `<div class="foot">${notes.join("")}</div>`;
     }
-    const sub = this._res ? this._esc(this._t("sub", { d: this._config.days, n: this._res.stats.actions })) : "";
+    const sub = this._res ? this._esc(this._t("sub", { d: Math.min(this._config.days, this._res.stats.days + 1), n: this._res.stats.actions })) : "";
     const html = `<style>${SFCP_CSS}</style><div class="hud"><i class="c tl"></i><i class="c br"></i>${head(sub)}${body}</div>`;
     if (html === this._html) return;
     // keep the open "show the automation" panels across re-renders

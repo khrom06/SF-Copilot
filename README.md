@@ -8,6 +8,9 @@
 things you keep doing yourself — the same light at the same time, the same switch after the same door, the same appliance turned off after
 the same delay — and proposes the automation, with the evidence. Nothing real is created before a **dry run** has run for a week.
 
+**It looks at what you do in the Home Assistant app or dashboard.** Wall switches are ignored at first, because Home Assistant cannot say who
+pressed them. To count them too, turn on *physical changes* in the card editor.
+
 No cloud, no AI model, no data leaving the house: plain statistics in your browser, on the history Home Assistant already keeps.
 
 <p align="center"><img src="assets/copilot.webp" alt="SF Copilot: three habits found, a dry run, then the automation created after the dry run" width="420"></p>
@@ -18,6 +21,49 @@ type: custom:sf-copilot-card
 ```
 
 That one line is a complete configuration: every option below has a default.
+
+## Installation
+
+### Home Assistant 2026.11 and later: Marketplace
+
+1. Open **Settings → Marketplace** and search for **SF Copilot**.
+2. Open it and press **Install**.
+3. **Reload your browser** (or close and reopen the app). Home Assistant loads the card for you, and offers the updates in **Settings** like any other.
+
+[![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=khrom06&repository=SF-Copilot&category=dashboard)
+
+<details><summary>It is not in the list?</summary>
+
+In the Marketplace, choose **Add from link** and paste `https://github.com/khrom06/SF-Copilot`, category **Dashboard**. The Marketplace may ask you to connect a (free) GitHub account first.
+
+</details>
+
+### Older versions: HACS
+
+There is no Marketplace before 2026.11: install [HACS](https://hacs.xyz) first, then search for **SF Copilot** there, press **Download** and reload the browser.
+
+<details><summary>By hand, or dashboards in YAML mode</summary>
+
+* **By hand:** download `sf-copilot.js` from the [latest release](https://github.com/khrom06/SF-Copilot/releases/latest), copy it to `/config/www/`, then **Settings → Dashboards → ⋮ → Resources → Add resource**: URL `/local/sf-copilot.js`, type **JavaScript module**. Reload the browser.
+* **YAML mode:** the resource is not added for you. Add it yourself:
+
+```yaml
+resources:
+  - url: /hacsfiles/SF-Copilot/sf-copilot.js
+    type: module
+```
+
+</details>
+
+### Add the card
+
+Edit a dashboard → **Add card** → search for **SF Copilot**.
+
+Requires Home Assistant with the recorder and logbook (on by default). To create automations the signed-in user must be an administrator; other users can read the proposals.
+
+**Languages:** English and French. Any other Home Assistant language shows English. Both translations were written by Claude (an AI), not by professional translators, and may contain mistakes: corrections are welcome as issues or pull requests.
+
+**Names:** entities are shown with the name Home Assistant itself shows (`hass.formatEntityName`, Home Assistant 2026.4 and later, so it follows the "device + entity" naming of 2026.11), then the `friendly_name` attribute on older versions, then the readable part of the entity id.
 
 ## Why
 
@@ -46,13 +92,14 @@ Every proposal shows **why**: how many times, out of how many occasions, a strip
 
 - What is **already automated**: changes made by automations, scripts (even one a person started) and service accounts (Node-RED,
   AppDaemon… run as system users) are not habits.
-- Changes with **no context at all** (a wall switch, but just as often an integration syncing or a device coming back online) — unless you
-  set `physical: true`.
+- Changes that **nobody signed**: a wall switch, but just as often a device that comes back online. To count them, turn on *physical changes* in the
+  editor (`physical: true`).
 - **Coincidences**: somebody who switches ten lamps at random moments also hits the same half hour now and then. A time or a duration is only
   proposed when chance alone is unlikely to produce it, given how many things are looked at. In simulated homes with no routine at all, about
   one in ten still gets a proposal; more when a lamp is used every evening within the same three or four hours, because numbers alone cannot tell
   this from a habit. Read the number of days, and let the dry run check it.
-- Days Home Assistant does not remember. **Home Assistant only remembers the last 10 days.** That is enough for weekday habits. To find weekend
+- Days Home Assistant does not remember. **Out of the box, Home Assistant keeps 10 days, so the card works on 10 days.** That is enough
+  for weekday habits; the examples on this page use a longer history. To find weekend
   habits it must keep 21 days or more: this is changed in the file `configuration.yaml` (example below), then restart. The `days` option of the
   card does not change it. More days take more room on the disk.
 
@@ -126,12 +173,7 @@ gives the same result when you open it from another country.
 
 ## Permissions
 
-- The card shows buttons only when Home Assistant says `user.is_admin === true`. If that is unknown or malformed, the card is read-only
-  (fail closed), and it checks again when you press a button, since rights can change while a page is open.
-- **That is a display rule, not a protection.** The real protection is Home Assistant's: `GET`, `POST` and `DELETE` on
-  `/api/config/automation/config/…` are `@require_admin` in Home Assistant Core. `./test/server-permissions.sh` checks it against *your*
-  server with a non-administrator token (the automated suite cannot: it uses a fake server). Run it once.
-- Reading the logbook is available to every user, filtered by what they can see.
+Only administrators can create automations. Other users can only read the proposals. Home Assistant itself enforces this.
 
 ## What the detection can and cannot tell you
 
@@ -139,20 +181,11 @@ gives the same result when you open it from another country.
   history cannot show (guests, a holiday, a broken sensor). The reliability score is deliberately cautious on few occasions, and the dry run
   exists to check the proposal against real life before it can act.
 - A change counts as a human action only when it was made through Home Assistant **by a user linked to a `person` entity**. If no person is
-  linked to your account, your actions are classed as automatic and ignored: the card warns about it, and a "Detection: N human · N
-  automatic · N physical" line (expandable) says how the changes were classified and why (automation, script, account with no person,
+  linked to your account, your actions are classed as automatic and ignored: the card warns about it, and a "Counted: N by people · N
+  automatic · N unsigned" line (expandable) says how the changes were classified and why (automation, script, account with no person,
   no context, other). Nothing is reclassified as human to make a result appear.
-- It reads your existing automations (administrators only: that is an admin API) and compares them with each proposal, on what is
-  written in them, never by running them:
-  **duplicate** (same entity, same action, same trigger: same time within 30 min, same sun event, same state trigger, same delay, at least on the same days) → the
-  proposal is hidden, counted and named, and a real creation is refused if one appears during the dry run (disabled ones do not count);
-  **overlap** (acts on the same entity another way, or the opposite) → a ⚠ badge with the automation's name;
-  **maybe** (a script, scene, template, label or blueprint that names the entity) → a ⚠ badge. Device and area targets,
-  and the "Device" actions of the visual editor, are resolved with the registry.
-  Limits: at most 400 automations are read; those written in YAML files (`packages/…`, `automations.yaml` entries Home Assistant cannot
-  open in its editor) cannot be read, are counted as such, and are only reported as "maybe" when Home Assistant's own search says they
-  touch the entity. Templates and scripts are never evaluated. **"Nothing found" is not "no duplicate".** Look at Settings → Automations
-  before promoting.
+- It compares each proposal with your existing automations and hides what you already have. It cannot read them all (those written in files, for
+  example): **"nothing found" does not mean "no duplicate"**. Look at Settings → Automations before you create one.
 - Changes with no context at all (wall switches, but also integrations syncing) are ignored unless `physical: true`.
 
 ## Options
@@ -172,57 +205,45 @@ allow: []           # unlock, open_cover, access: actions blocked by default (se
 theme: auto         # dark | light | auto
 ```
 
-## Installation
+## Uninstall
 
-### Marketplace (Home Assistant 2026.11 and later) or HACS
-
-> On a Home Assistant older than 2026.11 there is no Marketplace: install **HACS** first (see [hacs.xyz](https://hacs.xyz)), then follow the same steps.
-
-SF Copilot is in the default catalogue, so there is nothing to add by hand:
-
-1. Open **Marketplace** (or **HACS** on older versions).
-2. Search for **SF Copilot** and click **Download**.
-3. **Reload your browser** (hard refresh, or close and reopen the Home Assistant app). Home Assistant loads the card for you.
-
-[![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=khrom06&repository=SF-Copilot&category=dashboard)
-
-If your dashboards are in YAML mode, add the resource yourself (the exact URL is shown in **Settings → Dashboards → ⋮ → Resources** once installed):
-
-```yaml
-resources:
-  - url: /hacsfiles/SF-Copilot/sf-copilot.js
-    type: module
-```
-
-<details><summary>Cannot find it in the Marketplace or HACS (older version, or not in your catalogue yet)? Add it as a custom repository</summary>
-
-Marketplace / HACS → ⋮ → *Custom repositories* → `https://github.com/khrom06/SF-Copilot`, category **Dashboard**, then search for it and download as above.
-
-</details>
-
-<details><summary>Manual install</summary>
-
-Copy `dist/sf-copilot.js` to `/config/www/sf-copilot/`, then **Settings → Dashboards → ⋮ → Resources → Add resource**: URL `/local/sf-copilot/sf-copilot.js`, type **JavaScript module**. Reload your browser.
-
-</details>
-
-Then edit a dashboard → **Add card** → search for **SF Copilot**.
-
-Requires Home Assistant with the recorder and logbook (on by default). To create automations the signed-in user must be an administrator; other users can read the proposals.
-
-**Languages:** English and French. Any other Home Assistant language shows English. Both translations were written by Claude (an AI), not by professional translators, and may contain mistakes: corrections are welcome as issues or pull requests.
-
-**Names:** entities are shown with the name Home Assistant itself shows (`hass.formatEntityName`, Home Assistant 2026.4 and later, so it follows the "device + entity" naming of 2026.11), then the `friendly_name` attribute on older versions, then the readable part of the entity id.
+1. **Settings → Automations & Scenes**: search *SF Copilot*. Delete the dry runs, and the automations you no longer want. The others keep working without the card.
+2. Remove the card from your dashboards.
+3. **Settings → Marketplace → SF Copilot → ⋮ → Remove** (or the same in HACS), then reload the browser.
 
 ## Troubleshooting
 
 * **"Custom element doesn't exist: sf-copilot-card"**: the file is not loaded. Check **Settings → Dashboards → ⋮ → Resources** for an `sf-copilot.js` entry of type *JavaScript module* (the Marketplace / HACS adds it for you, except on YAML-mode dashboards: see above), then hard-refresh the browser. Open the file's URL in a browser tab: it must show JavaScript, not a "404".
 * **Still the old version after an update:** hard-refresh (Ctrl+Shift+R). In the mobile app: **Settings → Companion app → Debugging → Reset frontend cache** (the label can vary with the app version). The browser console prints `SF-COPILOT v…` when the file loads, and warns if two copies are loaded.
 * **No buttons, only proposals:** your Home Assistant user is not an administrator (or Home Assistant did not say). Creating automations needs an administrator.
-* **"No habit regular enough…" or a warning about people:** link each person to their account (**Settings → People**), otherwise nothing you do counts as a human action. The "Detection: … human · … automatic · … physical" line explains how the changes were classified.
+* **"No habit regular enough…" or a warning about people:** link each person to their account (**Settings → People**), otherwise nothing you do counts as a human action. The "Counted: …" line explains how the changes were classified.
 * **"Entity not found: …"** under the card: an entity id in `exclude` does not exist (typo, renamed or deleted entity), so it is not excluded. Fix it in the visual editor.
 * **"Could not read the history":** the recorder or the logbook is off, or Home Assistant is still starting. Press *Retry*.
 * Cards come from the community: Home Assistant does not test or support them. Report problems [here](https://github.com/khrom06/SF-Copilot/issues).
+
+## Technical details
+
+<details><summary>Permissions, and how existing automations are compared</summary>
+
+- The card shows buttons only when Home Assistant says `user.is_admin === true`. If that is unknown or malformed, the card is read-only
+  (fail closed), and it checks again when you press a button, since rights can change while a page is open.
+- **That is a display rule, not a protection.** The real protection is Home Assistant's: `GET`, `POST` and `DELETE` on
+  `/api/config/automation/config/…` are `@require_admin` in Home Assistant Core. `./test/server-permissions.sh` checks it against *your*
+  server with a non-administrator token (the automated suite cannot: it uses a fake server). It is meant for developers.
+- Reading the logbook is available to every user, filtered by what they can see.
+- It reads your existing automations (administrators only: that is an admin API) and compares them with each proposal, on what is
+  written in them, never by running them:
+  **duplicate** (same entity, same action, same trigger: same time within 30 min, same sun event, same state trigger, same delay, at least on the same days) → the
+  proposal is hidden, counted and named, and a real creation is refused if one appears during the dry run (disabled ones do not count);
+  **overlap** (acts on the same entity another way, or the opposite) → a ⚠ badge with the automation's name;
+  **maybe** (a script, scene, template, label or blueprint that names the entity) → a ⚠ badge. Device and area targets,
+  and the "Device" actions of the visual editor, are resolved with the registry.
+  Limits: at most 400 automations are read; those written in YAML files (`packages/…`, `automations.yaml` entries Home Assistant cannot
+  open in its editor) cannot be read, are counted as such, and are only reported as "maybe" when Home Assistant's own search says they
+  touch the entity. Templates and scripts are never evaluated. **"Nothing found" is not "no duplicate".** Look at Settings → Automations
+  before promoting.
+
+</details>
 
 ## Development
 
