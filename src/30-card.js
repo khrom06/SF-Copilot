@@ -366,6 +366,8 @@ class SfCopilotCard extends HTMLElement {
     this._html = html; this.shadowRoot.innerHTML = html;
     this.shadowRoot.querySelectorAll(".p").forEach((el) => { const b = el.querySelector("[data-id]"); if (b && open.has(b.dataset.id)) el.querySelector("details").open = true; });
     if (was) { const all = [...this.shadowRoot.querySelectorAll("button, summary")], to = all.find((n) => mark(n) === was) || (home && all.find((n) => n.closest(".p") && n.closest(".p").dataset.p === home)); if (to) to.focus(); }   // that button is gone: the first one of the same proposal
+    // a key held down must never confirm: only a second, deliberate press does
+    this.shadowRoot.querySelectorAll("button[data-k]").forEach((b) => b.addEventListener("keydown", (ev) => { if (ev.repeat) ev.preventDefault(); }));
     this.shadowRoot.querySelectorAll("button[data-k]").forEach((b) => b.addEventListener("click", (ev) => {
       ev.stopPropagation(); const k = b.dataset.k;
       if (k === "rescan") { this._res = null; this._data = null; this._scan(); return; }
