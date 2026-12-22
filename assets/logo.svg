@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" x="0" y="0" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="SF Copilot logo"><defs><linearGradient id="gSFCopilot" gradientUnits="userSpaceOnUse" x1="120" y1="110" x2="392" y2="402"><stop offset="0" stop-color="#d9b8ff"/><stop offset="1" stop-color="#8b5cff"/></linearGradient>
+<linearGradient id="bSFCopilot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14284d"/><stop offset=".55" stop-color="#091429"/><stop offset="1" stop-color="#050a16"/></linearGradient>
+<radialGradient id="hSFCopilot" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#8b5cff" stop-opacity=".34"/><stop offset="1" stop-color="#8b5cff" stop-opacity="0"/></radialGradient></defs>
+<rect x="8" y="8" width="496" height="496" rx="124" fill="url(#bSFCopilot)"/><circle cx="256" cy="256" r="236" fill="url(#hSFCopilot)"/>
+<rect x="12" y="12" width="488" height="488" rx="120" fill="none" stroke="#d9b8ff" stroke-opacity=".28" stroke-width="6"/>
+
+ <path d="M368.300 191 A130 130 0 1 0 386 256" fill="none" stroke="url(#gSFCopilot)" stroke-width="32" stroke-linecap="round"/>
+ <path d="M384 118 V198 H304" fill="none" stroke="url(#gSFCopilot)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M200 260 L242 302 L316 222" fill="none" stroke="#f3eaff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/></svg>

@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" alt="SF Copilot logo" width="128"></p>
+
 # SF Copilot
 
 **A Home Assistant dashboard card for anyone who does the same small things by hand every day: it finds those habits in your history and proposes the matching automations.** Nothing to configure to start (add the card, that is all); the few options are in the **visual editor**, YAML works too.
