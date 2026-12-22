@@ -146,12 +146,18 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
   // 2c-1. The habit has moved since the dry run (another hour, so another id): the dry run is still found, and what is created is what was tried.
   { const h = makeHass(), el = mount({}, h); await until(() => el._res);
     const pc = () => card(el, /Desk lamp/), p = proposal(el, /Desk lamp/), old = p.near[0];
-    trialOf(h, old, { at: "18:35:00" }); el.hass = { ...h }; await until(() => el._since && el._since[old]); await wait(40);
+    trialOf(h, old, { at: "19:00:00" }); el.hass = { ...h }; await until(() => el._since && el._since[old]); await wait(40);
     ok(pc().classList.contains("trial") && pc().querySelector('[data-k="promote"]') && !pc().querySelector('[data-k="trial"]'), "a dry run made before the habit moved is still attached to it");
-    ok(/18:35/.test(pc().querySelector("pre").textContent), "the automation shown is the one that was tried: " + pc().querySelector("pre").textContent.slice(0, 200));
+    ok(/19:00/.test(pc().querySelector("pre").textContent), "the automation shown is the one that was tried: " + pc().querySelector("pre").textContent.slice(0, 200));
     pc().querySelector('[data-k="promote"]').click(); await wait(30); pc().querySelector('[data-k="promote"]').click(); await until(() => h.__log.api.length === 2); await idle(el);
-    const c = h.__log.api[0]; ok(c && c.body.triggers[0].at === "18:35:00" && c.body.actions[0].action === "light.turn_on" && !/trial-since/.test(c.body.description), "promotion creates what was tried, got " + JSON.stringify(c && c.body));
+    const c = h.__log.api[0]; ok(c && c.body.triggers[0].at === "19:00:00" && c.body.actions[0].action === "light.turn_on" && !/trial-since/.test(c.body.description), "promotion creates what was tried, got " + JSON.stringify(c && c.body));
     ok(h.__log.api[1] && h.__log.api[1].path === `config/automation/config/sf_copilot_trial_${old}`, "promotion deletes the dry run it came from"); el.remove(); }
+  // 2c-1b. Another habit of the same lamp is not this one: neither its dry run, nor its automation, nor its refusal.
+  { const h = makeHass(), el = mount({}, h); await until(() => el._res);
+    const p = proposal(el, /Desk lamp/), old = p.near[0]; trialOf(h, old, { at: "18:10:00" }); el.hass = { ...h }; await until(() => el._since && old in el._since); await wait(40);
+    ok(!card(el, /Desk lamp/).classList.contains("trial") && card(el, /Desk lamp/).querySelector('[data-k="trial"]'), "a dry run an hour earlier belongs to another habit");
+    el._ignored = new Set([old]); el._about = { [old]: { at: 18 * 60, scope: p.scope } }; ok(!el._isIgnored(p), "a refusal of another hour does not hide this one");
+    el._about = { [old]: { at: p.at - 10, scope: p.scope } }; ok(el._isIgnored(p), "a refused habit that has moved a little stays refused"); el.remove(); }
   // 2c-2. A dry run whose action was edited by hand is not promoted.
   { const h = makeHass(), el = mount({}, h); await until(() => el._res); const id = pid(el, /Desk lamp/), p = proposal(el, /Desk lamp/);
     trialOf(h, id); h.__log.configs[`sf_copilot_trial_${id}`].actions = [{ action: "light.turn_off", target: { entity_id: "light.hall" } }]; el.hass = { ...h }; await wait(60);

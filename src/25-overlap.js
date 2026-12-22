@@ -19,9 +19,14 @@ const SFCP_WD = ["mon", "tue", "wed", "thu", "fri"], SFCP_WE = ["sat", "sun"];
 function sfcpActiveDays(c, t) {
   let days = [...SFCP_WD, ...SFCP_WE]; const keep = (w) => { if (w !== undefined && w !== null) days = days.filter((d) => sfcpList(w).includes(d)); };
   const walk = (list, depth) => { for (const x of sfcpList(list)) { if (!sfcpObj(x) || x.enabled === false || depth > 6) continue; if (x.condition === "time") keep(x.weekday); else if (x.condition === "and") walk(x.conditions, depth + 1); else if (x.and !== undefined) walk(x.and, depth + 1); } };
+  // "not at the weekend" (a "not" that holds nothing but days)
+  for (const x of sfcpList(c.conditions !== undefined ? c.conditions : c.condition)) if (sfcpObj(x) && x.enabled !== false) {
+    const inner = x.condition === "not" ? sfcpList(x.conditions) : x.not !== undefined ? sfcpList(x.not) : [];
+    for (const y of inner) if (sfcpObj(y) && y.enabled !== false && y.condition === "time" && y.weekday !== undefined && y.after === undefined && y.before === undefined) days = days.filter((d) => !sfcpList(y.weekday).includes(d));
+  }
   keep(t.weekday); walk(c.conditions !== undefined ? c.conditions : c.condition, 0); return days;
 }
-function sfcpCoversDays(p, c, t) { const act = sfcpActiveDays(c, t); return (p.scope === "weekdays" ? SFCP_WD : p.scope === "weekend" ? SFCP_WE : [...SFCP_WD, ...SFCP_WE]).every((d) => act.includes(d)); }
+function sfcpCoversDays(p, act) { return (p.scope === "weekdays" ? SFCP_WD : p.scope === "weekend" ? SFCP_WE : [...SFCP_WD, ...SFCP_WE]).every((d) => act.includes(d)); }
 // Every action that is not itself a container (sequence, choose, if, repeat, parallel), however deeply nested.
 function sfcpLeaves(c) {
   const out = [];
@@ -88,6 +93,7 @@ function sfcpSameTrigger(p, t, tol) {
 function sfcpOverlap(p, autos, ctx) {
   const out = { duplicate: [], overlap: [], unknown: [] }, tol = ctx && isFinite(ctx.tol) ? ctx.tol : SFCP_TOL, reg = ctx && ctx.reg;
   if (!p || typeof p.entity !== "string") return out;
+  const partial = [], union = new Set();   // same action, same moment, on some of the days only: two automations (weekdays + weekend) can cover them together
   for (const a of Array.isArray(autos) ? autos : []) {
     const c = a && a.config; if (!sfcpObj(c)) continue;
     let acts = false, same = false, unknown = false;
@@ -98,11 +104,24 @@ function sfcpOverlap(p, autos, ctx) {
       acts = true; if (sfcpLeafIntent(leaf) === p.state) same = true;
     }
     const rec = { entity_id: a.entity_id, alias: String(a.alias || (c && c.alias) || a.entity_id || ""), off: !!a.off };
-    if (acts) { if (same && sfcpTriggersOf(c).some((t) => sfcpSameTrigger(p, t, tol) && sfcpCoversDays(p, c, t))) out.duplicate.push(rec); else out.overlap.push(rec); }
+    if (acts) {
+      const days = same ? [...new Set(sfcpTriggersOf(c).filter((t) => sfcpSameTrigger(p, t, tol)).flatMap((t) => sfcpActiveDays(c, t)))] : [];
+      if (days.length && sfcpCoversDays(p, days)) out.duplicate.push(rec);
+      else { out.overlap.push(rec); if (days.length && !rec.off) { partial.push(rec); days.forEach((d) => union.add(d)); } }
+    }
     // a blueprint, a template or anything else that names the entity without a readable action
     else if (unknown || (c.use_blueprint !== undefined && JSON.stringify(c.use_blueprint).includes(p.entity)) || (sfcpTplMentions(c, p.entity))) out.unknown.push(rec);
   }
+  if (partial.length > 1 && sfcpCoversDays(p, [...union])) { out.duplicate.push(...partial); out.overlap = out.overlap.filter((r) => !partial.includes(r)); }
   return out;
 }
 // The entity id appears inside a template of the automation (a condition, a trigger, an action) that the rules above did not resolve.
 function sfcpTplMentions(c, entity) { try { return JSON.stringify(c).split(entity).length > 1 && /\{\{/.test(JSON.stringify(c)); } catch (e) { return false; } }
+// Hour and days of an automation the card made (or of a dry run), for sfcpSameHabit; null when it cannot be read as one.
+function sfcpHabitOf(c) {
+  const t = sfcpTriggersOf(c); if (t.length !== 1) return null;
+  const days = sfcpActiveDays(c, t[0]), scope = days.length === 7 ? "all" : days.join() === SFCP_WD.join() ? "weekdays" : days.join() === SFCP_WE.join() ? "weekend" : null, type = t[0].trigger || t[0].platform; if (!scope) return null;
+  if (type === "time") { const at = sfcpClock(t[0].at); return at === null ? null : { at, scope }; }
+  if (type === "sun") { const offset = sfcpOffsetMin(t[0].offset); return offset === null ? null : { sun: { event: t[0].event, offset }, scope }; }
+  return null;
+}

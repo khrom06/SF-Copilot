@@ -62,5 +62,44 @@ for (const [lamps, perDay, from, span] of [[10, 1, 420, 960], [10, 2, 420, 960],
 { const ev = [], ctx = []; for (let k = 1; k <= 20; k++) { const t = day(k) + (19 * 60 + 25 + rnd() * 10) * MIN; for (const s of ["binary_sensor.door", "binary_sensor.motion"]) ctx.push({ e: s, s: "on", t: t - 30000 - rnd() * 5000 }, { e: s, s: "off", t: t + 60000 }); ctx.push({ e: "person.a", s: "home", t: t - 200000 }); ev.push(...press("light.h", t)); }
   const l = of(E.sfcpAnalyze({ events: ev, contexts: ctx, t0: day(21), t1 }), "light.h"); ok(l.length === 1, "one habit, one proposal, got " + JSON.stringify(l.map((p) => [p.type, p.trigger && p.trigger.entity]))); ok(!l[0] || !("acts" in l[0]), "internal data is not returned"); }
 
+// 12. Two habits of the same lamp stay apart: a neighbour is the same habit only when its hour (30 min) and its days fit.
+{ const auto = (at, days) => ({ triggers: [{ trigger: "time", at }], conditions: days ? [{ condition: "time", weekday: days }] : [] }), WD = ["mon", "tue", "wed", "thu", "fri"], WE = ["sat", "sun"], P = (at, scope) => ({ type: "time", entity: "light.k", state: "on", at, scope });
+  const same = (p, c) => E.sfcpSameHabit(p, E.sfcpHabitOf(c));
+  ok(same(P(500, "weekend"), auto("06:55:00", WD)) === false, "weekend 08:20 is not the weekday 06:55 automation");
+  ok(same(P(485, "weekend"), auto("08:00:00", WD)) === false, "weekend 08:05 is not a weekday 08:00 automation");
+  ok(same(P(1210, "all"), auto("19:05:00")) === false, "20:10 is not 19:05");
+  ok(same(P(19 * 60 + 38, "all"), auto("19:22:00")) === true && same(P(5, "all"), auto("23:50:00")) === true, "a drift of a few minutes is the same habit, across midnight too");
+  ok(same(P(1165, "all"), auto("19:25:00", WD)) === true, "a dry run on weekdays that spreads to the weekend is the same habit");
+  const S = { ...P(1165, "all"), type: "sun", sun: { event: "sunset", offset: -15 } }; ok(same(S, { triggers: [{ trigger: "sun", event: "sunset", offset: "-00:30:00" }] }) === true && same(S, { triggers: [{ trigger: "sun", event: "sunrise" }] }) === false, "sun habits: same event, close offset");
+  ok(E.sfcpHabitOf(null) === null && same(P(1165, "all"), { triggers: [{ trigger: "state" }] }) === false, "an automation that cannot be read is nobody's neighbour");
+  const ev = []; for (let k = 1; k <= 20; k++) { const we = [0, 6].includes(new Date(day(k)).getDay()), t = day(k) + ((we ? 500 : 415) + rnd() * 14 - 7) * MIN; ev.push({ e: "light.k", s: "off", t: t - 5 * 3600000, cause: "auto" }, { e: "light.k", s: "on", t, cause: we ? "human" : "auto" }); }
+  const p = of(E.sfcpAnalyze({ events: ev, contexts: [], t0: day(21), t1 }), "light.k")[0]; ok(p && p.scope === "weekend", "the weekend habit is found, got " + JSON.stringify(p && [p.scope, p.at])); }
+// 13. The name and the id are read apart (a plug that drives a gate), digits and joined words do not hide a gate, network ports are not gates.
+{ const R = (e, n) => E.sfcpRisk(e, "on", { allow: [], dc: () => undefined, name: () => n }).level;
+  for (const [e, n] of [["switch.smart_plug_3", "Garage door"], ["switch.shelly_plug_s_a1b2", "Portail"], ["switch.prise_12", "Portail"], ["switch.garagedoor", "GarageDoor"], ["switch.portail1", "Portail1"], ["switch.ouvre_porte", ""], ["switch.garage_door2", ""], ["switch.portail", "Prise 4"]]) ok(R(e, n) === "blocked", `safety: ${e} "${n}" may drive a gate, got ${R(e, n)}`);
+  for (const [e, n] of [["switch.usw_port_3_poe", "USW Port 3 PoE"], ["switch.port_1", "Port 1"], ["switch.usb_port", "USB port"], ["switch.port_forward", "Port forward"], ["switch.compresseur_garage", "Compresseur garage"], ["switch.pompe_garage", "Pompe garage"]]) ok(R(e, n) === "ok", `safety: ${e} "${n}" is not a gate, got ${R(e, n)}`);
+  ok(E.sfcpRisk("cover.port", "closed", { allow: [], dc: () => undefined, name: () => "Port" }).level === "blocked", "safety: a cover called Port (a gate in Swedish, Danish, Norwegian) is one"); }
+// 14. Chance again: lamps used at random moments of a short evening, and random durations ended by hand.
+for (const [per, from, span, offHand] of [[2, 1020, 360, true], [1, 1140, 240, true], [2, 1140, 240, true], [2, 420, 960, true], [1, 1080, 180, false]]) {
+  let time = 0, dur = 0; const N = 120; for (let h = 0; h < N; h++) { const ev = []; for (let i = 0; i < 10; i++) for (let k = 1; k <= 21; k++) for (let j = 0; j < per; j++) { const t = day(k) + (from + rnd() * span) * MIN, e = "light.l" + i; ev.push({ e, s: "on", t, cause: "human" }, { e, s: "off", t: t + (3 + rnd() * 120) * MIN, cause: offHand ? "human" : "auto" }); }
+    const r = E.sfcpAnalyze({ events: ev, contexts: [], t0: day(21), t1 }).proposals; if (r.some((p) => p.type === "time")) time++; if (r.some((p) => p.type === "duration")) dur++; }
+  ok(time / N <= 0.1 && dur / N <= 0.1, `chance: 10 lamps, ${per} a day at random over ${span / 60} h: ${Math.round((100 * time) / N)} % of the houses get a false hour, ${Math.round((100 * dur) / N)} % a false duration`); }
+// ... and real habits are still found.
+{ const rate = (D, prob, wide, extra) => { let hit = 0; const N = 100; for (let h = 0; h < N; h++) { const ev = []; const on = (e, t) => ev.push({ e, s: "on", t, cause: "human" }, { e, s: "off", t: t + 20 * MIN, cause: "auto" });
+    for (let k = 1; k <= D; k++) { if (rnd() < prob) on("light.h", day(k) + (1200 + (rnd() - 0.5) * wide) * MIN); for (let j = 0; j < extra; j++) on("light.h", day(k) + (480 + rnd() * 600) * MIN); for (let i = 0; i < 10; i++) if (rnd() < 0.8) on("light.n" + i, day(k) + (420 + rnd() * 960) * MIN); }
+    if (E.sfcpAnalyze({ events: ev, contexts: [], t0: day(D + 1), t1 }).proposals.some((p) => p.entity === "light.h" && p.state === "on")) hit++; } return hit / N; };
+  for (const [D, prob, wide, extra] of [[21, 0.9, 40, 0], [21, 0.8, 40, 1], [10, 0.95, 30, 0]]) { const r = rate(D, prob, wide, extra); ok(r >= 0.8, `a real habit (${D} days, kept ${prob * 100} %, within ${wide} min, ${extra} other uses a day) is found in ${Math.round(r * 100)} % of the houses, 80 % at least`); }
+  let d = 0; for (let h = 0; h < 50; h++) { const ev = []; for (let k = 1; k <= 20; k++) { const t = day(k) + (420 + rnd() * 600) * MIN; ev.push({ e: "switch.towel", s: "on", t, cause: "auto" }, { e: "switch.towel", s: "off", t: t + (40 + rnd() * 15) * MIN, cause: "human" }); } if (of(E.sfcpAnalyze({ events: ev, contexts: [], t0: day(21), t1 }), "switch.towel", "off").some((p) => p.type === "duration")) d++; } ok(d >= 45, `a towel heater switched off after 40 to 55 min: found ${d}/50`); }
+// 15. Days covered by several triggers or several automations together.
+{ const act = [{ action: "light.turn_on", target: { entity_id: "light.desk" } }], T = { type: "time", entity: "light.desk", state: "on", at: 480, scope: "all" }, WD = ["mon", "tue", "wed", "thu", "fri"], WE = ["sat", "sun"], mk = (w, at) => ({ triggers: [{ trigger: "time", at }], conditions: [{ condition: "time", weekday: w }], actions: act });
+  const n = (...l) => E.sfcpOverlap(T, l.map((c, i) => ({ entity_id: "automation." + i, alias: "a" + i, config: c })), {}).duplicate.length;
+  ok(n(mk(WD, "08:00:00"), mk(WE, "08:10:00")) === 2, "weekdays + weekend automations together do what an every-day habit would do");
+  ok(n({ triggers: [{ trigger: "time", at: "08:00:00", weekday: WD }, { trigger: "time", at: "08:00:00", weekday: WE }], actions: act }) === 1, "one automation with two triggers");
+  ok(n(mk(WD, "08:00:00")) === 0 && n(mk(WD, "08:00:00"), mk(WE, "12:00:00")) === 0, "days that are not covered at that hour stay an overlap");
+  ok(n({ triggers: [{ trigger: "time", at: "08:00:00" }], conditions: [{ condition: "not", conditions: [{ condition: "time", weekday: WE }] }], actions: act }) === 0, "\"not at the weekend\" does not cover the weekend"); }
+// 16. The day the history begins, seen from 23:00 only, is not a missed day.
+{ const ev = []; for (let k = 1; k <= 5; k++) ev.push(...press("light.p", day(k) + (20 * 60 + rnd() * 15) * MIN)); ev.push({ e: "light.o", s: "on", t: day(6) + 23 * 3600000, cause: "auto" });
+  const p = of(E.sfcpAnalyze({ events: ev, contexts: [], t0: day(21), t1 }), "light.p")[0]; ok(p && p.hits === 5 && p.total === 5, "first partial day: 5/5 expected, got " + JSON.stringify(p && [p.hits, p.total])); }
+
 if (fails.length) { console.log(`FAIL regressions: ${fails.length} problem(s) of ${checks} checks`); fails.forEach((f) => console.log(" - " + f)); process.exit(1); }
 console.log(`OK: regressions (${checks} checks)`);

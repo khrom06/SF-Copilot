@@ -77,12 +77,16 @@ class SfCopilotCard extends HTMLElement {
   // refuses config/automation/config to non-administrators, @require_admin on GET, POST and DELETE.)
   _admin() { const u = this._hass && this._hass.user; return !!u && u.is_admin === true; }
   _policy() { const h = this._hass; return { allow: this._config.allow, dc: (id) => { const s = h && h.states && h.states[id]; return s && s.attributes ? s.attributes.device_class : undefined; }, name: (id) => this._name(id) }; }
-  // The automations made from proposal `p`: by its id, or by one it had before the habit moved (never one that belongs to another current proposal).
+  // The automations made from proposal `p`: by its id, or by one it had before the habit moved. A neighbour counts only when its hour and its days
+  // fit (read from the automation itself): the 6:55 lamp of the weekdays is not the 8:20 lamp of the weekend. Never one that belongs to another proposal.
+  _near(p, ok) { const others = new Set(((this._res && this._res.proposals) || []).map((x) => x.id)); return (p.near || []).find((n) => !others.has(n) && ok(n)); }
   _mine(p, made) {
     made = made || this._made(); if (made[p.id]) return made[p.id];
-    const others = new Set(((this._res && this._res.proposals) || []).map((x) => x.id)), k = (p.near || []).find((n) => made[n] && !others.has(n)); return k ? made[k] : {};
+    const k = this._near(p, (n) => made[n] && (made[n].trial ? sfcpSameHabit(p, sfcpHabitOf((this._tried || {})[n])) : sfcpSameHabit(p, sfcpHabitOf((this._real || {})[n]), true))); return k ? made[k] : {};
   }
-  _isIgnored(p) { const ign = this._ignored || new Set(), others = new Set(((this._res && this._res.proposals) || []).map((x) => x.id)); return ign.has(p.id) || (p.near || []).some((n) => ign.has(n) && !others.has(n)); }
+  _isIgnored(p) { const ign = this._ignored || new Set(); return ign.has(p.id) || !!this._near(p, (n) => ign.has(n) && sfcpSameHabit(p, (this._about || {})[n])); }
+  // Hour and days behind every id the card knows (dry runs, created automations, refusals).
+  _known() { const out = { ...(this._about || {}) }; for (const l of [this._real, this._tried]) for (const [id, c] of Object.entries(l || {})) { const i = sfcpHabitOf(c); if (i) out[id] = i; } return out; }
   _trialKey(m) { return String(m.trial.id).replace("sf_copilot_trial_", ""); }
 
   // ---------------------------------------------------------------- data
@@ -124,12 +128,14 @@ class SfCopilotCard extends HTMLElement {
   // When each dry run started, from the automation's own description (administrators only: reading it is an admin API). Cached; forgotten when the trial goes.
   async _loadSince() {
     if (!this._hass || !this._admin() || this._sinceBusy) return;
-    const trials = Object.entries(this._made()).filter(([, m]) => m.trial).map(([id]) => id); this._since = this._since || {}; this._tried = this._tried || {};
+    const made = Object.entries(this._made()), trials = made.filter(([, m]) => m.trial).map(([id]) => id), reals = made.filter(([, m]) => m.real).map(([id]) => id); this._since = this._since || {}; this._tried = this._tried || {}; this._real = this._real || {};
+    for (const id of Object.keys(this._real)) if (!reals.includes(id)) delete this._real[id];
     for (const id of Object.keys(this._since)) if (!trials.includes(id)) { delete this._since[id]; delete this._tried[id]; }
-    const todo = trials.filter((id) => !(id in this._since)); if (!todo.length) return;
+    const todo = trials.filter((id) => !(id in this._since)), todoR = reals.filter((id) => !(id in this._real)); if (!todo.length && !todoR.length) return;
     this._sinceBusy = true;
+    for (const id of todoR) { try { this._real[id] = await this._get(`sf_copilot_${id}`); } catch (e) { this._real[id] = null; } }
     for (const id of todo) { try { const c = await this._get(`sf_copilot_trial_${id}`); this._since[id] = sfcpTrialSince(c && c.description); this._tried[id] = c; } catch (e) { this._since[id] = null; } }
-    this._sinceBusy = false; this._render();
+    this._sinceBusy = false; this._analyze(); this._render();   // a habit that has moved can now be tied to its automation
   }
   // Existing automations, read once per scan (administrators only: the config API is admin-only), to tell what a proposal would duplicate.
   // Reads at most 400, six at a time; the ones without an id (YAML) cannot be read and are counted, never guessed.
@@ -145,8 +151,8 @@ class SfCopilotCard extends HTMLElement {
   }
   _reg() { const h = this._hass, ids = this._ids || {}; return (id) => { const e = h && h.entities && h.entities[id], d = e && e.device_id && h.devices && h.devices[e.device_id]; return { id: ids[id], device_id: e && e.device_id, area_id: (e && e.area_id) || (d && d.area_id) }; }; }
   // An automation made with "Device" names the entity by its registry id, which the frontend does not hold: asked once, only when there is one.
-  async _loadIds() {
-    if (!this._autos || !this._res || !this._autos.items.some((a) => sfcpLeaves(a.config).some(sfcpIsDevice))) return;
+  async _loadIds(items) {
+    items = items || (this._autos && this._autos.items); if (!items || !this._res || !items.some((a) => sfcpLeaves(a.config).some(sfcpIsDevice))) return;
     this._ids = this._ids || {}; const todo = [...new Set(this._res.proposals.map((p) => p.entity))].filter((e) => !(e in this._ids)); if (!todo.length) return;
     try { const r = (await this._ws({ type: "config/entity_registry/get_entries", entity_ids: todo })) || {}; for (const e of todo) this._ids[e] = r[e] && typeof r[e].id === "string" ? r[e].id : undefined; } catch (err) { /* reported as "maybe" */ }
   }
@@ -169,21 +175,22 @@ class SfCopilotCard extends HTMLElement {
   // Loose = 4 days instead of 5, half of the days instead of 60 %, one time in two after an event instead of 60 %, and more room left to chance.
   _analyze() {
     if (!this._data) return;
-    const loose = !!this._loose, options = { physical: this._config.physical, max: 30, skip: [...(this._ignored || [])], prefer: Object.keys(this._made()), ...(loose ? { minDays: 4, support: 0.45, confidence: 0.5, chance: 0.5 } : {}) };
+    const loose = !!this._loose, options = { physical: this._config.physical, max: 30, skip: [...(this._ignored || [])], prefer: Object.keys(this._made()), known: this._known(), ...(loose ? { minDays: 4, support: 0.45, confidence: 0.5, chance: 0.5 } : {}) };
     this._res = sfcpAnalyze({ ...this._data, options }); this._res.at = this._data.t1; this._res.loose = loose; this._cover(); if (this._autos && this._rel) this._relate().then(() => { this._cover(); this._render(); });
   }
   // Ignored proposals: per Home Assistant user (frontend user data, follows the person on every device), browser storage as a fallback.
   async _loadIgnored() {
-    this._ignored = new Set();
-    try { const r = await this._ws({ type: "frontend/get_user_data", key: "sf_copilot" }); const v = r && r.value; if (v && Array.isArray(v.ignored)) this._ignored = new Set(v.ignored.filter((x) => typeof x === "string").slice(0, 500)); }
-    catch (e) { try { const v = JSON.parse(localStorage.getItem("sf-copilot-ignored") || "[]"); if (Array.isArray(v)) this._ignored = new Set(v.filter((x) => typeof x === "string")); } catch (e2) { /* no storage */ } }
+    this._ignored = new Set(); this._about = {};
+    const read = (v) => { const l = Array.isArray(v) ? v : v && Array.isArray(v.ignored) ? v.ignored : null; if (!l) return; this._ignored = new Set(l.filter((x) => typeof x === "string").slice(0, 500)); for (const [k, i] of Object.entries((v && v.about) || {})) if (this._ignored.has(k) && i && typeof i === "object") this._about[k] = i; };
+    try { const r = await this._ws({ type: "frontend/get_user_data", key: "sf_copilot" }); read(r && r.value); }
+    catch (e) { try { read(JSON.parse(localStorage.getItem("sf-copilot-ignored") || "[]")); } catch (e2) { /* no storage */ } }
     if (this._data && this._ignored.size) this._analyze();
     this._render();
   }
   async _saveIgnored() {
-    const v = [...this._ignored].slice(-500);
-    try { await this._ws({ type: "frontend/set_user_data", key: "sf_copilot", value: { ignored: v } }); }
-    catch (e) { try { localStorage.setItem("sf-copilot-ignored", JSON.stringify(v)); } catch (e2) { /* no storage */ } }
+    const v = [...this._ignored].slice(-500), value = { ignored: v, about: Object.fromEntries(v.filter((k) => (this._about || {})[k]).map((k) => [k, this._about[k]])) };
+    try { await this._ws({ type: "frontend/set_user_data", key: "sf_copilot", value }); }
+    catch (e) { try { localStorage.setItem("sf-copilot-ignored", JSON.stringify(value)); } catch (e2) { /* no storage */ } }
   }
 
   // ---------------------------------------------------------------- texts
@@ -237,7 +244,7 @@ class SfCopilotCard extends HTMLElement {
     // what becomes real is what was tried, even when the habit has moved since
     if (mode === "real" && mine.trial) { cfg = sfcpPromote(p, await this._get(mine.trial.id), this._policy()); if (!cfg) throw new Error(this._t("trialEdited")); }
     if (mode === "real") {   // an automation made since the proposal appeared may already do the same: read them again, now
-      const fresh = await this._loadAutos(true); await this._loadIds(); const dup = fresh && sfcpOverlap(p, fresh.items, { reg: this._reg() }).duplicate.find((d) => !d.off);
+      const fresh = await this._loadAutos(true); await this._loadIds(fresh && fresh.items); const dup = fresh && sfcpOverlap(p, fresh.items, { reg: this._reg() }).duplicate.find((d) => !d.off);
       if (dup) throw new Error(this._t("coveredErr", { a: dup.alias }));
     }
     if (await this._get(id)) throw new Error(this._t("exists"));   // never replace an automation that is already there (maybe edited by hand)
@@ -260,7 +267,7 @@ class SfCopilotCard extends HTMLElement {
       else if (kind === "stop" && made.trial && SFCP_OWN.test(made.trial.id)) await this._hass.callApi("DELETE", `config/automation/config/${made.trial.id}`);
       else if (kind === "create") await this._save(p, "real");
       else if (kind === "promote") { await this._save(p, "real"); if (made.trial && SFCP_OWN.test(made.trial.id)) await this._hass.callApi("DELETE", `config/automation/config/${made.trial.id}`); }
-      else if (kind === "ignore") { this._ignored = this._ignored || new Set(); this._ignored.add(p.id); await this._saveIgnored(); this._analyze(); }
+      else if (kind === "ignore") { this._ignored = this._ignored || new Set(); this._ignored.add(p.id); { const i = sfcpHabitInfo(p); if (i) (this._about = this._about || {})[p.id] = i; } await this._saveIgnored(); this._analyze(); }
     } catch (e) { this._fail = { id: p.id, msg: String((e && (e.body && e.body.message || e.message)) || e).slice(0, 160) }; }
     this._doing = null; this._render();
   }
@@ -308,7 +315,7 @@ class SfCopilotCard extends HTMLElement {
         const badge0 = ovl + (flag ? `<div class="badge warn">⚠ ${this._esc(this._t(flag))}</div>` : "") + (m.real ? `<div class="badge">✓ ${this._esc(this._t("created"))}</div>` : m.trial ? `<div class="badge">${this._esc(this._t("trying", { a: this._ago(m.trial.since) }))} · ${this._esc(m.trial.last ? this._t("wouldHave", { a: this._ago(m.trial.last) }) : this._t("neverYet"))}${admin && this._left(p, m) ? " · " + this._esc(this._left(p, m)) : ""}</div>` : "");
         const strip = p.days ? `<div class="strip" aria-hidden="true">${p.days.map((x) => `<i class="${x.st}"></i>`).join("")}</div>` : "";
         const tried = m.trial && this._tried ? sfcpPromote(p, this._tried[this._trialKey(m)], policy) : null, now = this._cfg(p, "real") || {}, yaml = sfcpYaml(tried || now);
-        const moved = tried && JSON.stringify(tried.triggers.map((t) => [t.at, t.event, t.offset])) !== JSON.stringify((now.triggers || []).map((t) => [t.at, t.event, t.offset])) ? `<div class="badge">${this._esc(this._t("trialMoved", { a: tried.alias }))}</div>` : "";
+        const moment = (c) => JSON.stringify([(c.triggers || []).map((t) => [t.at, t.event, t.offset]), (c.triggers || []).map((t) => sfcpActiveDays(c, t))]), moved = tried && moment(tried) !== moment(now) ? `<div class="badge">${this._esc(this._t("trialMoved", { a: tried.alias }))}</div>` : "";
         body += `<div class="p ${cls}"><div class="ti"><ha-icon icon="${icon}"></ha-icon><span>${this._esc(this._sentence(p))}</span></div>
           <div class="ev">${this._esc(this._evidence(p))}</div>${strip}
           <div class="cf"><span>${this._esc(this._t("conf"))}</span><span class="tr"><b style="width:${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))}%"></b></span><span>${this._esc(Math.round(sfcpReliability(p.hits, p.total) * 100))} %</span></div>

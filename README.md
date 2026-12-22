@@ -48,11 +48,17 @@ Every proposal shows **why**: how many times, out of how many occasions, a strip
   AppDaemon… run as system users) are not habits.
 - Changes with **no context at all** (a wall switch, but just as often an integration syncing or a device coming back online) — unless you
   set `physical: true`.
-- **Coincidences**: somebody who switches ten lamps at random moments also hits the same half hour four weekends out of six. A time habit is
-  only proposed when chance alone is unlikely to produce it, given how many things are looked at.
-- Days Home Assistant does not remember. It keeps **10 days** of history unless you raise `purge_keep_days` in the
-  [recorder](https://www.home-assistant.io/integrations/recorder/) settings: habits are counted on the days that exist. With 10 days, weekend
-  habits cannot be found (there is only one weekend in them); with 21 days or more they can.
+- **Coincidences**: somebody who switches ten lamps at random moments also hits the same half hour now and then. A time or a duration is only
+  proposed when chance alone is unlikely to produce it, given how many things are looked at. In simulated homes with no routine at all, about
+  one in ten at most still gets a proposal: read the evidence, and let the dry run check it.
+- Days Home Assistant does not remember. **Home Assistant only remembers the last 10 days.** That is enough for weekday habits. To find weekend
+  habits it must keep 21 days or more: this is changed in the file `configuration.yaml` (example below), then restart. The `days` option of the
+  card does not change it. More days take more room on the disk.
+
+  ```yaml
+  recorder:
+    purge_keep_days: 21
+  ```
 - Things too regular to be a person (to the minute, every day): that is a timer somewhere.
 - Things done together in the same second (a group, a scene): one action, not a habit.
 - Entities that change all the time (screensavers, chargers polling): left out before the full history is read.
@@ -70,6 +76,7 @@ The only way to a real automation (the default, and the recommended one):
    acted". It is not offered for promotion while it is younger than that, turned off, or has never acted since it started.
 4. **Create it for real** = your explicit validation, **two presses** within 4 s. It creates the real automation and removes the trial. What is
    created is **exactly what was tried** (same trigger, same conditions), even if the habit has moved a little since: the card says so.
+   Do not edit the dry run. Create the real automation first, then edit it.
 5. **Ignore** hides a proposal for you (saved in your Home Assistant user data, so it follows you on every device).
 
 These rules are checked again in the code at the moment of the write (the trial is read back from Home Assistant, not from what the screen
@@ -105,8 +112,9 @@ type: custom:sf-copilot-card
 allow: [unlock]        # only if you really want it; unknown entries are ignored
 ```
 
-How a garage door or a gate is recognised: by Home Assistant's `device_class`, or, when there is none, by its **name** ("Garage door",
-"Portail", "Garagentor", "Cancello"…). A switch whose name says it is a light, a plug, a heater or a camera ("Garage light") is not blocked.
+How a garage door or a gate is recognised: by Home Assistant's `device_class`, or, when there is none, by its **name** or its entity id
+("Garage door", "Portail", "Garagentor", "Cancello"…). A switch called "Garage light", "Garage plug" or "Garage pump" is not blocked. A smart
+plug that you renamed "Garage door" is. Both ways, opening and closing, are blocked unless you allow it yourself (option `allow: [access]`).
 
 Limit: a motor called "Relay 3", with no class and no telling name, looks like any other switch. **Rename it, or add it to `exclude`.**
 
