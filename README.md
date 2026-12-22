@@ -61,7 +61,7 @@ Edit a dashboard → **Add card** → search for **SF Copilot**.
 
 Requires Home Assistant with the recorder and logbook (on by default). To create automations the signed-in user must be an administrator; other users can read the proposals.
 
-**Languages:** English and French. Any other Home Assistant language shows English. Both translations were written by Claude (an AI), not by professional translators, and may contain mistakes: corrections are welcome as issues or pull requests.
+**Languages:** English, French, Spanish, German, Dutch, Italian, Portuguese, Polish, Russian, Chinese and Arabic (right to left), like the other SF cards. Any other language shows English. All translations were written by Claude (an AI), not by professional translators, and may contain mistakes: corrections are welcome as issues or pull requests.
 
 **Names:** entities are shown with the name Home Assistant itself shows (`hass.formatEntityName`, Home Assistant 2026.4 and later, so it follows the "device + entity" naming of 2026.11), then the `friendly_name` attribute on older versions, then the readable part of the entity id.
 
@@ -203,6 +203,9 @@ trial_days: 7       # days a dry run must have run before it can become real, 1 
 require_trial: true # false: allow creating without a dry run (not recommended)
 allow: []           # unlock, open_cover, access: actions blocked by default (see above)
 theme: auto         # dark | light | auto
+look: calm          # optional: no glow, no corner brackets
+accent: amber       # optional: amber, green, pink, red or "#rrggbb"
+motion: "off"       # optional: no animation
 ```
 
 ## Uninstall

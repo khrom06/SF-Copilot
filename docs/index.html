@@ -38,7 +38,7 @@ function makeHass(opts = {}) {
     "person.alex": S("home", { user_id: USER, friendly_name: "Alex" }), "sensor.temp": S("20", { unit_of_measurement: "°C" }), ...(opts.extra || {}) };
   for (const [id, s] of Object.entries(states)) s.entity_id = id;
   const log = { ws: [], api: [], get: [], configs: opts.configs || {}, userData: opts.userData || null };
-  const h = { states, entities: {}, locale: { language: opts.lang || "en" }, language: opts.lang || "en", user: "user" in opts ? opts.user : { id: USER, is_admin: opts.admin !== false }, themes: { darkMode: true },
+  const h = { states, entities: {}, formatEntityState: (so, s) => { const v = s ?? so.state; return so.attributes.device_class === "door" ? (v === "on" ? "Open" : "Closed") : v; }, locale: { language: opts.lang || "en" }, language: opts.lang || "en", user: "user" in opts ? opts.user : { id: USER, is_admin: opts.admin !== false }, themes: { darkMode: true },
     config: { latitude: 44.84, longitude: -0.58 }, __log: log,
     callWS: async (m) => { log.ws.push(m);
       if (opts.wsFail) throw new Error("logbook down");

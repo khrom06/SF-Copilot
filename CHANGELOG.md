@@ -5,7 +5,13 @@ Earlier versions (0.1.x, 0.2.0): see the [releases](https://github.com/khrom06/S
 ## [Unreleased]
 **What you need to do:** nothing. Dry runs in progress go on, with their start date. Some proposals may disappear: they were probably chance, not habits.
 
+### Added
+- **Eleven languages**: Spanish, German, Dutch, Italian, Portuguese, Polish, Russian, Chinese and Arabic join English and French. They were translated by an AI: corrections are welcome.
+- `look: calm`, `accent` and `motion: "off"`, as in SF Cards. Your Home Assistant theme can set them for all the SF cards at once.
+
 ### Fixed
+- **Keyboard: "Create the automation" could not be confirmed.** The focus was lost when the button became "Confirm?". It now stays there.
+- **With an empty history, the card said that "the house is already well automated".** It now says that nothing done by hand was found.
 - **The automation created is now exactly the one you tried**, even if your habit has changed a little since. A dry run edited by hand is refused.
 - **Fewer false habits.** The card used to propose things you did at random times, or switched off after a random time. This is now rare, but it can still happen with a lamp used every evening. Check the number of days shown, and let the dry run confirm.
 - **Nothing was found with Home Assistant's default history (10 days).** The days it does not remember counted as days without the habit.

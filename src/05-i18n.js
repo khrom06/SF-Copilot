@@ -1,10 +1,10 @@
 /* ==================================================================== I18N */
-// French and English; any other language falls back to English. {x} is replaced by vars.x.
+// French and English; the nine other languages are in 06-i18n-more.js. An unknown language falls back to English. {x} is replaced by vars.x.
 const SFCP_T = {
   fr: {
     title: "Copilote", sub: "{d} derniers jours · {n} actions faites à la main",
     loading: "Lecture de l'historique…", loading2: "Recherche des habitudes ({n} entités)…", error: "Historique illisible : {e}", retry: "Réessayer", rescan: "Analyser à nouveau",
-    empty: "Aucune habitude assez régulière pour être automatisée.", emptyLoose: "Même en élargissant, aucune habitude ne ressort.", loose: "Montrer aussi les habitudes moins nettes", strict: "Seulement les habitudes nettes", emptyWhy: "Seulement {n} actions faites à la main en {d} jours : la maison est déjà très automatisée.", emptyFew: "Il faut au moins {m} jours d'historique.",
+    empty: "Aucune habitude assez régulière pour être automatisée.", emptyLoose: "Même en élargissant, aucune habitude ne ressort.", loose: "Montrer aussi les habitudes moins nettes", strict: "Seulement les habitudes nettes", emptyWhy: "Seulement {n} actions faites à la main en {d} jours : la maison est déjà très automatisée.", emptyFew: "Il faut au moins {m} jours d'historique.", emptyNone: "Aucune action faite à la main trouvée ces {d} derniers jours.",
     on: "Allumer", off: "Éteindre", open: "Ouvrir", closed: "Fermer", locked: "Verrouiller", unlocked: "Déverrouiller", ib_on: "Activer", ib_off: "Désactiver", mode: "Mettre en « {m} »",
     all: "tous les jours", weekdays: "en semaine", weekend: "le week-end",
     at: "{a} {name} à {h}, {scope}", sun_before: "{a} {name} {n} min avant le {ev}, {scope}", sun_after: "{a} {name} {n} min après le {ev}, {scope}", sun_at: "{a} {name} au {ev}, {scope}",
@@ -37,7 +37,7 @@ const SFCP_T = {
   en: {
     title: "Copilot", sub: "last {d} days · {n} actions done by hand",
     loading: "Reading the history…", loading2: "Looking for habits ({n} entities)…", error: "Could not read the history: {e}", retry: "Retry", rescan: "Analyse again",
-    empty: "No habit regular enough to be automated.", emptyLoose: "Even with looser rules, no habit stands out.", loose: "Also show less clear habits", strict: "Only clear habits", emptyWhy: "Only {n} actions done by hand in {d} days: the house is already well automated.", emptyFew: "At least {m} days of history are needed.",
+    empty: "No habit regular enough to be automated.", emptyLoose: "Even with looser rules, no habit stands out.", loose: "Also show less clear habits", strict: "Only clear habits", emptyWhy: "Only {n} actions done by hand in {d} days: the house is already well automated.", emptyFew: "At least {m} days of history are needed.", emptyNone: "No action done by hand was found in the last {d} days.",
     on: "Turn on", off: "Turn off", open: "Open", closed: "Close", locked: "Lock", unlocked: "Unlock", ib_on: "Enable", ib_off: "Disable", mode: "Set to “{m}”",
     all: "every day", weekdays: "on weekdays", weekend: "at weekends",
     at: "{a} {name} at {h}, {scope}", sun_before: "{a} {name} {n} min before {ev}, {scope}", sun_after: "{a} {name} {n} min after {ev}, {scope}", sun_at: "{a} {name} at {ev}, {scope}",
