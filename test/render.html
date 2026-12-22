@@ -137,7 +137,7 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
   { const h = makeHass(), el = mount({}, h); await until(() => el._res);
     const pc = () => card(el, /Desk lamp/), id = pid(el, /Desk lamp/);
     trialOf(h, id, { changed: Date.now() }); el.hass = { ...h }; await until(() => el._since && el._since[id]); await wait(40);
-    ok(pc().classList.contains("trial") && /À l'essai depuis/.test(pc().textContent), "a trial is shown as such");
+    ok(pc().classList.contains("trial") && /Essai lancé/.test(pc().textContent), "a trial is shown as such");
     ok(pc().querySelector('[data-k="promote"]') && pc().querySelector('[data-k="stop"]') && !pc().querySelector('[data-k="trial"]'), "a mature trial offers promote and stop, even right after a Home Assistant restart: ");
     pc().querySelector('[data-k="promote"]').click(); await wait(30); ok(h.__log.api.length === 0, "promote needs two presses");
     pc().querySelector('[data-k="promote"]').click(); await until(() => h.__log.api.length === 2); await idle(el);
@@ -238,7 +238,7 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
     const ex = mount({ exclude: ["light.desk", "nonsense id"] }, makeHass()); await until(() => ex._res); ok(!/Desk lamp/.test(txt(ex)) && /Hall light/.test(txt(ex)), "exclude removes an entity"); ex.remove();
     const mx = mount({ max: 1 }, makeHass()); await until(() => mx._res); ok(mx.shadowRoot.querySelectorAll(".p").length === 1, "max limits the list"); mx.remove();
     const hq = makeHass(); hq.states = Object.fromEntries(Object.entries(hq.states).filter(([id]) => !/desk|hall/.test(id))); const q = mount({}, hq); await until(() => q._res);
-    ok(/Aucune habitude assez régulière/.test(txt(q)) && /actions faites à la main en \d+ jours/.test(txt(q)), "a house without habits says so, with the numbers: " + txt(q).slice(0, 300)); q.remove();
+    ok(/Aucune habitude assez régulière/.test(txt(q)) && /Aucune action faite à la main trouvée ces \d+ derniers jours/.test(txt(q)), "a house without habits says so, with the numbers: " + txt(q).slice(0, 300)); q.remove();
     for (const bad of [{ days: "x", max: -3, exclude: "light.a", theme: "pink", physical: "yes" }, { days: 1000 }]) { try { const b = mount(bad, makeHass()); await until(() => b._res); ok(!/undefined|NaN|\[object/.test(txt(b)), "odd options give a clean card"); b.remove(); } catch (e) { failures.push("odd options throw: " + e.message); } }
     let threw = false; try { document.createElement("sf-copilot-card").setConfig(null); } catch (e) { threw = true; } ok(threw, "a missing config is refused clearly");
     const lt = makeHass(); lt.themes = { darkMode: false }; const l = mount({}, lt); await wait(20); ok(l.getAttribute("theme") === "light", "theme auto follows Home Assistant"); l.remove();
@@ -322,7 +322,7 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
     { const h = makeHass(), el = mount({}, h); await until(() => el._res); await until(() => el._autos); const id = pid(el, /Desk lamp/), p = proposal(el, /Desk lamp/);
       trialOf(h, id); el.hass = { ...h }; await until(() => el._since && el._since[id]); await wait(40); ok(card(el, /Desk lamp/) && card(el, /Desk lamp/).querySelector('[data-k="promote"]'), "a mature trial can be promoted while nothing covers it");
       autoOf(h, "made_meanwhile", DESK_AT_1930, { name: "Made meanwhile" }); el.hass = { ...h };
-      let err = null; try { await el._save(p, "real"); } catch (e) { err = e; } ok(err && /Déjà couverte par « Made meanwhile »/.test(err.message) && h.__log.api.length === 0, "an automation made during the dry run blocks the real creation, read again at that moment: " + (err && err.message));
+      let err = null; try { await el._save(p, "real"); } catch (e) { err = e; } ok(err && /Déjà couverte par «\u00a0Made meanwhile\u00a0»/.test(err.message) && h.__log.api.length === 0, "an automation made during the dry run blocks the real creation, read again at that moment: " + (err && err.message));
       el._armed = `promote|${id}`; await el._do("promote", p); ok(h.__log.api.length === 0 && /Déjà couverte/.test(txt(el)), "the promote button writes nothing and says why");
       // a disabled duplicate does not block
       h.states["automation.made_meanwhile"] = { ...h.states["automation.made_meanwhile"], state: "off" }; h.__log.configs[`sf_copilot_${id}`] = undefined; delete h.__log.configs[`sf_copilot_${id}`]; el._doing = null; err = null; try { await el._save(p, "real"); } catch (e) { err = e; } ok(!err && h.__log.api.length === 1, "a disabled duplicate does not block the creation: " + (err && err.message)); el.remove(); }
@@ -384,6 +384,31 @@ const card = (el, re) => [...el.shadowRoot.querySelectorAll(".p")].find((p) => r
     for (const b of root.querySelectorAll("button, summary")) { const r = b.getBoundingClientRect(); if (r.height < 43.5 || r.width < 43.5) small.push(b.textContent.trim().slice(0, 20) + " " + Math.round(r.width) + "x" + Math.round(r.height)); if (!b.textContent.trim() && !b.getAttribute("aria-label")) small.push("unnamed " + b.outerHTML.slice(0, 40)); }
     for (const n of root.querySelectorAll(".hud *")) { if (!n.closest(".strip") && [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12) tiny.push(n.className + ":" + getComputedStyle(n).fontSize); }
     ok(root.querySelectorAll("button").length > 3 && small.length === 0, "tap targets of at least 44 px: " + small.join("; ")); ok(tiny.length === 0, "texts of at least 12 px: " + tiny.join(", ")); el.remove(); }
+  // Keyboard: the focus stays on the button after the first press (it becomes "Confirm?"), so Enter twice creates; and it stays put when the card is rewritten.
+  { const h = makeHass(), el = mount({ require_trial: false }, h); await until(() => el._res); await idle(el);
+    const b = card(el, /Hall light/).querySelector('[data-k="create"]'); b.focus(); b.click(); await wait(30);
+    let f = el.shadowRoot.activeElement; ok(f && f.dataset.k === "create" && f.textContent === "Confirmer ?", "keyboard: the focus is on the button that asks for the confirmation, got " + (f && f.textContent));
+    const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }), again = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }); if (f) { f.dispatchEvent(held); f.dispatchEvent(again); } ok(held.defaultPrevented && !again.defaultPrevented, "keyboard: holding Enter down never confirms; a second press does");
+    if (f) f.click(); await until(() => h.__log.api.length === 1, 1500); ok(h.__log.api.length === 1, "keyboard: Enter twice creates the automation, got " + h.__log.api.length); await idle(el); el.remove(); }
+  { const h = makeHass(), el = mount({}, h); await until(() => el._res); await idle(el); const sm = card(el, /Hall light/).querySelector("summary"); sm.focus(); el._ignored = new Set(["zz"]); h.locale = { language: "en" }; h.language = "en"; el.hass = { ...h }; await wait(30);
+    const f = el.shadowRoot.activeElement; ok(f && f.tagName === "SUMMARY" && /Hall light/.test(f.closest(".p").textContent), "keyboard: the focus stays on \"Show the automation\" of the same proposal"); el.remove(); }
+  // Nothing in the history: the card does not claim that the house is already well automated.
+  for (const [st, re] of [[{ days: 12, actions: 0 }, /No action done by hand was found in the last 13 days/], [{ days: 0, actions: 0 }, /At least 5 days/]]) { const h = makeHass({ lang: "en" }), el = mount({}, h); await until(() => el._res); await idle(el); el._res = { ...el._res, proposals: [], stats: { ...el._res.stats, ...st } }; el._html = null; el._render();
+    ok(re.test(txt(el)) && !/well automated/.test(txt(el)), "empty history (" + st.days + " days): " + txt(el).slice(0, 200)); el.remove(); }
+  // Eleven languages: every text is there, with the same {variables}; the card and the editor use them; Arabic reads from right to left.
+  { const T = window.__sfCopilot.i18n, vars = (x) => [...x.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(), langs = ["fr", "en", "es", "de", "nl", "it", "pt", "pl", "ru", "zh", "ar"];
+    ok(langs.every((l) => T[l]) && Object.keys(T).length === 11, "eleven languages, got " + Object.keys(T));
+    for (const l of langs) for (const k of Object.keys(T.en)) { const x = (T[l] || {})[k]; if (typeof x !== "string" || !x.trim() || vars(x) !== vars(T.en[k])) ok(false, l + "." + k + ": missing, or not the same {variables}"); }
+    for (const l of langs) for (const k of Object.keys(T[l] || {})) if (!(k in T.en)) ok(false, l + "." + k + ": unknown key");
+    for (const l of ["de", "ar", "zh"]) { const h = makeHass({ lang: l }), el = mount({}, h); await until(() => el._res); await idle(el); ok(txt(el).includes(T[l].trial) && !/Dry run|Essayer/.test(txt(el)), l + ": the card is in the language of the user"); ok(el.getAttribute("dir") === (l === "ar" ? "rtl" : "ltr"), l + ": reading direction"); ok(el.shadowRoot.querySelector(".hud").scrollWidth <= el.shadowRoot.querySelector(".hud").clientWidth + 1, l + ": nothing sticks out"); el.remove(); }
+    const pick = window.customCards.find((c) => c.type === "sf-copilot-card"); ok(pick.description && pick.documentationURL === "https://github.com/khrom06/SF-Copilot", "card picker: description and link"); }
+  // Arabic: a Latin name inside the sentence is isolated on screen, and no invisible character is written into the automation.
+  { const h = makeHass({ lang: "ar" }), el = mount({}, h); await until(() => el._res); await idle(el); ok(/\u2068Front door\u2069/.test(card(el, /Hall light/).textContent), "ar: names are isolated on screen");
+    card(el, /Hall light/).querySelector('[data-k="trial"]').click(); await until(() => h.__log.api.length === 1); const w = JSON.stringify(h.__log.api[0].body); ok(/Hall light/.test(w) && !/[\u2066-\u2069]/.test(w), "ar: no invisible character in the automation"); await idle(el); el.remove(); }
+  // Look, accent, motion: the same options as the other SF cards.
+  { const h = makeHass(), el = mount({ look: "calm", accent: "#ff8800", motion: "off" }, h); ok(el.getAttribute("look") === "calm" && el.getAttribute("motion") === "off" && getComputedStyle(el).getPropertyValue("--c").trim() === "#ff8800", "look, accent and motion of the card"); el.remove();
+    document.body.style.setProperty("--sf-accent", "pink"); const e2 = mount({}, makeHass()); ok(e2.getAttribute("accent") === "pink", "accent from the Home Assistant theme"); e2.remove(); document.body.style.removeProperty("--sf-accent");
+    const e3 = mount({ accent: "url(x)" }, makeHass()); ok(!e3.getAttribute("accent") && !e3.style.getPropertyValue("--c"), "an accent that is not a colour is ignored"); e3.remove(); }
   for (const e of window.__errors) failures.push("JavaScript error: " + e);
 } catch (e) { failures.push("the test crashed: " + (e && e.stack || e)); }
 finally { const out = document.createElement("pre"); out.id = "result"; out.textContent = JSON.stringify({ ok: failures.length === 0, checks, failures }); document.body.appendChild(out); }

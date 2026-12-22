@@ -59,9 +59,9 @@ resources:
 
 Edit a dashboard → **Add card** → search for **SF Copilot**.
 
-Requires Home Assistant with the recorder and logbook (on by default). To create automations the signed-in user must be an administrator; other users can read the proposals.
+Requires Home Assistant with its history and Activity pages (the `recorder` and `logbook` integrations, on by default). To create automations the signed-in user must be an administrator; other users can read the proposals.
 
-**Languages:** English and French. Any other Home Assistant language shows English. Both translations were written by Claude (an AI), not by professional translators, and may contain mistakes: corrections are welcome as issues or pull requests.
+**Languages:** English, French, Spanish, German, Dutch, Italian, Portuguese, Polish, Russian, Chinese and Arabic (right to left), like the other SF cards. Any other language shows English. All translations were written by Claude (an AI), not by professional translators, and may contain mistakes: corrections are welcome as issues or pull requests.
 
 **Names:** entities are shown with the name Home Assistant itself shows (`hass.formatEntityName`, Home Assistant 2026.4 and later, so it follows the "device + entity" naming of 2026.11), then the `friendly_name` attribute on older versions, then the readable part of the entity id.
 
@@ -118,7 +118,7 @@ If the house is already well automated, the card says so, with the numbers, inst
 The only way to a real automation (the default, and the recommended one):
 
 1. **Proposal.** Nothing is written by looking at it.
-2. **Dry run** (one press) creates an automation that only writes in the logbook what it would have done. Its start date is stored in the
+2. **Dry run** (one press) creates an automation that only writes in **Activity** (the logbook, in the sidebar) what it would have done. Its start date is stored in the
    automation itself (a line `sf-copilot-trial-since: …` in its description), so it survives a Home Assistant restart.
 3. **Observation** for `trial_days` days (default 7, 1 to 30). The card shows since when it has been on trial and when it last "would have
    acted". It is not offered for promotion while it is younger than that, turned off, or has never acted since it started.
@@ -203,7 +203,12 @@ trial_days: 7       # days a dry run must have run before it can become real, 1 
 require_trial: true # false: allow creating without a dry run (not recommended)
 allow: []           # unlock, open_cover, access: actions blocked by default (see above)
 theme: auto         # dark | light | auto
+# look: calm        # optional: no glow, no corner brackets
+# accent: amber     # optional: amber, green, pink, red or "#rrggbb"
+# motion: "off"     # optional: no animation
 ```
+
+To set them once for all the SF cards, add lines such as `sf-look: calm`, `sf-accent: amber` or `sf-motion: "off"` to your own Home Assistant theme file. `look`, `accent` and `motion` are not in the visual editor.
 
 ## Uninstall
 

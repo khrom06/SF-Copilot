@@ -27,7 +27,7 @@ const wrapped = "if (window." + flagVar + ") {\n"
   + "(() => {\n\"use strict\";\n" + body + "\n})();\n"
   + "console.info(\"%c " + consoleTag + " %c v" + version + " \", \"color:#03080f;background:#00e5ff;font-weight:700\", \"color:#00e5ff;background:#03080f\");\n"
   + "}\n";
-const result = esbuild.transformSync(wrapped, { minify: true, target: "es2020", loader: "js" });
+const result = esbuild.transformSync(wrapped, { minify: true, target: "es2020", loader: "js", charset: "utf8" });
 const out = Buffer.from(result.code, "utf8");
 const targets = [`dist/${name}`, `docs/${name}`];
 
