@@ -236,7 +236,7 @@ class SfCopilotCard extends HTMLElement {
     const m = Math.round((Date.now() - t) / 60000); if (m < 1) return this._t("ago_now"); if (m < 60) return this._t("ago_min", { n: m });
     const hh = Math.round(m / 60); return hh < 48 ? this._t("ago_h", { n: hh }) : this._t("ago_d", { n: Math.round(hh / 24) });
   }
-  _cfg(p, mode, since) { const s = this._sentence(p); return sfcpAutomation(p, { alias: this._t("alias", { s }), description: this._t("desc", { e: this._evidence(p) }), trial: this._t("trialMsg", { s }), since: since ? new Date(since).toISOString() : "" }, mode, this._policy()); }
+  _cfg(p, mode, since) { const s = this._sentence(p); return sfcpAutomation(p, { alias: sfcpNoIso(this._t("alias", { s })), description: sfcpNoIso(this._t("desc", { e: this._evidence(p) })), trial: sfcpNoIso(this._t("trialMsg", { s })), since: since ? new Date(since).toISOString() : "" }, mode, this._policy()); }
 
   // ---------------------------------------------------------------- actions
   async _get(id) { try { return await this._hass.callApi("GET", `config/automation/config/${id}`); } catch (e) { if (e && e.status_code === 404) return null; throw e; } }
@@ -322,7 +322,7 @@ class SfCopilotCard extends HTMLElement {
         const icon = { time: "mdi:clock-outline", sun: p.sun && p.sun.event === "sunrise" ? "mdi:weather-sunset-up" : "mdi:weather-sunset-down", follow: "mdi:link-variant", duration: "mdi:timer-outline" }[p.type];
         const btn = (k, label, pri) => { const armed = this._armed === `${k}|${p.id}`; return `<button data-k="${k}" data-id="${this._esc(p.id)}" class="${armed ? "armed" : pri ? "pri" : ""}"${dis}>${this._esc(armed ? this._t("confirm") : label)}</button>`; };
         let acts = "";
-        if (m.real) acts = `<button data-k="open" data-e="${this._esc(m.real.entity)}">${this._esc(this._t("open"))}</button>`;
+        if (m.real) acts = `<button data-k="open" data-e="${this._esc(m.real.entity)}">${this._esc(this._t("openAuto"))}</button>`;
         else if (!admin) acts = "";
         else if (m.trial) { const left = this._left(p, m); acts = (left ? "" : btn("promote", this._t("promote"), true)) + btn("stop", this._t("stop")); }
         else acts = btn("trial", this._t("trial"), this._config.require_trial) + (this._config.require_trial ? "" : btn("create", this._t("create"), true)) + btn("ignore", this._t("ignore"));
@@ -353,7 +353,7 @@ class SfCopilotCard extends HTMLElement {
         notes.push(`<details class="diag"><summary>${this._esc(this._t("diag", { h: this._res ? this._res.stats.human : dg.cause.human, a: dg.cause.auto, p: dg.cause.physical }))}</summary><div>${this._esc(this._t("diagTitle"))} :<br>${rows.map((r) => this._esc(r)).join("<br>")}${dg.unlinked.size ? "<br>" + this._esc(this._t("diagUnlinked", { n: dg.why.unlinked_user || 0 })) : ""}${!this._config.physical && dg.why.physical ? "<br>" + this._esc(this._t("physIgnored")) : ""}</div></details>`);
       }
       if (nIgn) notes.push(`<span>${this._esc(this._t("ignored", { n: nIgn }))} · <button data-k="unignore">${this._esc(this._t("showAll"))}</button></span>`);
-      notes.push(`<span><button data-k="loose">${this._esc(this._t(this._res.loose ? "strict" : "loose"))}</button> <button data-k="rescan"${this._busy ? " disabled" : ""}>${this._esc(this._t("rescan"))}</button></span>`);
+      notes.push(`<span class="two"><button data-k="loose">${this._esc(this._t(this._res.loose ? "strict" : "loose"))}</button> <button data-k="rescan"${this._busy ? " disabled" : ""}>${this._esc(this._t("rescan"))}</button></span>`);
       body += `<div class="foot">${notes.join("")}</div>`;
     }
     const sub = this._res ? this._esc(this._t("sub", { d: Math.min(this._config.days, this._res.stats.days + 1), n: this._res.stats.actions })) : "";

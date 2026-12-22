@@ -41,6 +41,7 @@ const SFCP_CSS = `
   details { margin:8px 0 0; margin-inline-start:30px; } summary { cursor:pointer; color:var(--dim); font-size:12px; padding:15px 0; }   /* 44 px tall tap target */
   :host([dir="rtl"]) .hud { direction:rtl; } pre { direction:ltr; margin:6px 0 0; padding:10px; border-radius:8px; background:rgb(0 0 0 / .25); color:var(--tx); font-size:12px; overflow:auto; max-height:260px; white-space:pre; }
   :host([theme="light"]) pre { background:rgb(var(--c-rgb) / .06); }
+  .foot .two { display:flex; flex-wrap:wrap; gap:8px; }
   .foot { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-top:6px; color:var(--dim); font-size:12px; }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
 `;
