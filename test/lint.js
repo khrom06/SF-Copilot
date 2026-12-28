@@ -22,7 +22,7 @@ for (const m of src.matchAll(/(^|[^.\w=])setInterval\(/gm)) { const i = src.slic
 
 // 2. Colours go through the theme tokens (00-kit.js's SF_VARS_DARK / SF_VARS_LIGHT, consumed as var(--sf-*)): a hard-coded colour in a card
 // module would stay dark-themed (or wrong) in the light theme. 00-kit.js itself (the token definitions) is the only allowed exception.
-for (const f of srcFiles.filter((x) => x !== "00-kit.js")) {
+for (const f of srcFiles.filter((x) => x !== "00-kit.js" && x !== "01-look.js")) {   // 01-look.js: generated from SF-Cards, tested there
   fs.readFileSync(path.join(srcDir, f), "utf8").split("\n").forEach((l, i) => {
     const t = l.trim(); if (t.startsWith("*") || t.startsWith("//") || t.startsWith("/*")) return;
     for (const m of l.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d[^)]*\)/g)) bad.push(`src/${f}:${i + 1}: hard-coded colour ${m[0]} (use a var(--sf-*) token from 00-kit.js)`);
@@ -47,12 +47,12 @@ for (const m of src.matchAll(/(window|document)\.addEventListener\(\s*"([\w-]+)"
   const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const blocks = { dark: (kit.match(/:host \{[^}]*\}/) || [""])[0], light: (kit.match(/:host\(\[theme="light"\]\) \{[^}]*\}/) || [""])[0] };
   for (const [name, block] of Object.entries(blocks)) {
-    const tok = Object.fromEntries([...block.matchAll(/--([a-z0-9]+):(#[0-9a-fA-F]{3,6})\b/g)].map((m) => [m[1], m[2]]));
+    const tok = Object.fromEntries([...block.matchAll(/--sf-([a-z0-9-]+):(#[0-9a-fA-F]{3,6})\b/g)].map((m) => [m[1], m[2]]));
     // every --X-rgb triplet must be the decimal form of the hex --X (a colour changed in one place only would drift)
-    for (const m of block.matchAll(/--([a-z]+)-rgb:(\d+) (\d+) (\d+)/g)) { const h = tok[m[1]]; if (!h) continue; const dec = [1, 3, 5].map((i) => parseInt(full(h).slice(i, i + 2), 16)).join(" "); if (dec !== `${m[2]} ${m[3]} ${m[4]}`) bad.push(`${name} theme: --${m[1]}-rgb is ${m[2]} ${m[3]} ${m[4]} but --${m[1]} ${h} is ${dec}`); }
+    for (const m of block.matchAll(/--sf-([a-z]+)-rgb:(\d+) (\d+) (\d+)/g)) { const h = tok[m[1]]; if (!h) continue; const dec = [1, 3, 5].map((i) => parseInt(full(h).slice(i, i + 2), 16)).join(" "); if (dec !== `${m[2]} ${m[3]} ${m[4]}`) bad.push(`${name} theme: --${m[1]}-rgb is ${m[2]} ${m[3]} ${m[4]} but --${m[1]} ${h} is ${dec}`); }
     const pairs = [];
-    for (const t of ["c", "a", "g", "r", "tx", "dim", "st"]) for (const bg of ["b0", "b1", "b2"]) pairs.push([t, bg]);
-    pairs.push(["on", "c"], ["on", "a"]);
+    for (const t of ["cyan", "amber", "green", "red", "text", "dim", "strong"]) for (const bg of ["bg0", "bg1", "bg2"]) pairs.push([t, bg]);
+    pairs.push(["on-accent", "cyan"], ["on-accent", "amber"]);
     for (const [t, bg] of pairs) {
       if (!tok[t] || !tok[bg]) { bad.push(`${name} theme: token --${t} or --${bg} not found in 00-kit.js`); continue; }
       const r = ratio(tok[t], tok[bg]); if (r < 4.5) bad.push(`${name} theme: --${t} ${tok[t]} on --${bg} ${tok[bg]} has a contrast of ${r.toFixed(2)}:1 (< 4.5:1)`);

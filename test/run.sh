@@ -11,10 +11,13 @@ NAME="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("hacs.json","
 node --check "dist/$NAME" || { echo "FAIL: syntax of dist/$NAME"; exit 1; }
 node test/lint.js || exit 1
 [ ! -f test/extra.sh ] || bash test/extra.sh || exit 1
-OUT="$(timeout 120 "$CHROME" --headless=new --no-sandbox --disable-gpu --allow-file-access-from-files --virtual-time-budget=60000 --dump-dom "file://$PWD/test/render.html" 2>/dev/null)"
+for PAGE in render.html look.html; do
+OUT="$(timeout 120 "$CHROME" --headless=new --no-sandbox --disable-gpu --allow-file-access-from-files --virtual-time-budget=60000 --dump-dom "file://$PWD/test/$PAGE" 2>/dev/null)"
 RES="$(printf '%s' "$OUT" | grep -o '<pre id="result">[^<]*' | sed 's/<pre id="result">//' | sed 's/&quot;/"/g;s/&amp;/\&/g;s/&lt;/</g;s/&gt;/>/g')"
-[ -n "$RES" ] || { echo "FAIL: the render test produced no verdict (loading error?)"; exit 1; }
+[ -n "$RES" ] || { echo "FAIL: $PAGE produced no verdict (loading error?)"; exit 1; }
 printf '%s' "$RES" | node -e '
   const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
-  if (r.ok) { console.log("OK: all render tests pass (" + r.checks + " checks)"); process.exit(0); }
+  if (r.ok) { console.log("OK: '"$PAGE"': all checks pass (" + r.checks + " checks)"); process.exit(0); }
   console.log("FAIL: " + r.failures.length + " problem(s)"); r.failures.forEach((f) => console.log(" - " + f)); process.exit(1);'
+[ "${PIPESTATUS[1]}" = 0 ] || exit 1
+done

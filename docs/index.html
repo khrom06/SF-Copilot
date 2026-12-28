@@ -3,10 +3,12 @@
 <style>body{margin:0;padding:24px;background:#0a1220;font-family:system-ui,sans-serif;color:#cfefff}
 h1{font:700 14px Orbitron,sans-serif;letter-spacing:.2em;color:#00e5ff} p{max-width:760px;color:#9fb8cc;line-height:1.5}
 .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:18px;max-width:1000px}
-.l{background:#e9f1f8;padding:14px;border-radius:14px}</style>
+.l{background:#e9f1f8;padding:14px;border-radius:14px}
+.s{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px} .s button{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid #2b5a78;background:#0d2440;color:#cfefff;font:inherit;cursor:pointer} .s button[aria-pressed=true]{background:#00e5ff;color:#03080f}
+body.pic{background:linear-gradient(160deg,#3b1d60,#b0416f 45%,#e8935a 70%,#1c6f8c) fixed} .pic .l{background:none;padding:0}</style>
 <h1>SF COPILOT · DEMO WITH FAKE DATA</h1>
 <p>An invented house ("Alex"): 21 days of made-up history. Nothing here is real, and nothing is written anywhere: the "Home Assistant" below is a stand-in that keeps what you create in memory. Try a dry run on a proposal.</p>
-<div class="g" id="g"></div>
+<div class="s" id="s" role="group" aria-label="Style"></div><div class="g" id="g"></div>
 <script>class FakeIcon extends HTMLElement {} customElements.define("ha-icon", FakeIcon);</script>
 <script src="sf-copilot.js"></script>
 <script>
@@ -58,4 +60,8 @@ function makeHass(opts = {}) {
 
 const mk = (cfg, light) => { const w = document.createElement("div"); if (light) w.className = "l"; const el = document.createElement("sf-copilot-card"); w.appendChild(el); el.setConfig(cfg); const h = makeHass(); h.themes = { darkMode: !light }; document.getElementById("g").appendChild(w); el.hass = h; };
 mk({}); mk({ theme: "light" }, true);
+// The style buttons: the same shared look as in the visual editor ("Use this look for all my SF cards"), kept on this page only.
+const looks = [["Neon", null], ["Calm", { v: 1, look: "calm" }], ["Glass", { v: 1, look: "glass" }], ["Glass, clear", { v: 1, look: "glass", glass: "clear" }], ["My colours", { v: 1, theme: "custom", background: "#1b1030", accent: "#ff8a3d" }]];
+const pick = (i) => { document.body.classList.toggle("pic", /^Glass/.test(looks[i][0])); window.__sfTheme.set(looks[i][1]); [...document.getElementById("s").children].forEach((b, j) => b.setAttribute("aria-pressed", String(i === j))); };
+looks.forEach(([name], i) => { const b = document.createElement("button"); b.textContent = name; b.onclick = () => pick(i); document.getElementById("s").append(b); }); pick(0);
 </script></html>

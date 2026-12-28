@@ -3,6 +3,19 @@
 Earlier versions (0.1.x, 0.2.0): see the [releases](https://github.com/khrom06/SF-Copilot/releases) and the git history.
 
 ## [Unreleased]
+**Choose the colours and the style of the card, or of all your SF cards at once.**
+
+### What you need to do
+Nothing. If you had chosen nothing, your card looks the same as before.
+
+### Added
+- **Colours and style**, a new section at the top of the visual editor: dark, light, the colours of Home Assistant, or your own two colours. It replaces the "Theme" field.
+- **Glass style**: the background of the dashboard shows through the card, with three levels of transparency.
+- **One button for all your SF cards**, those of SF Cards and of the other SF projects included (once updated). It can be undone.
+
+### Changed
+- If you already chose a look for all your cards in SF Cards, this project now follows it. To keep a card as it was, choose its own colours and style.
+- The file is bigger (about 48 KB more): it now contains the colours and the Glass style.
 
 ## [0.4.0] - 2026-12-22
 **Fewer false habits, exactly the automation you tried, and now in eleven languages.**
