@@ -26,10 +26,10 @@ class SfCopilotCard extends HTMLElement {
     if (!config || typeof config !== "object") throw new Error("sf-copilot-card: config required");
     const n = (v, d, lo, hi) => { const x = Number(v); return isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : d; };
     this._config = { days: n(config.days, 21, 7, 60), max: n(config.max, 8, 1, 30), physical: config.physical === true, trial_days: n(config.trial_days, 7, 1, 30), require_trial: config.require_trial !== false,
-      allow: (Array.isArray(config.allow) ? config.allow : []).filter((x) => SFCP_ALLOW.includes(x)), theme: ["dark", "light"].includes(config.theme) ? config.theme : "", look: config.look, accent: config.accent, motion: config.motion,
+      allow: (Array.isArray(config.allow) ? config.allow : []).filter((x) => SFCP_ALLOW.includes(x)), theme: ["dark", "light", "auto", "ha", "custom"].includes(config.theme) ? config.theme : "", background: config.background, look: config.look, glass: config.glass, accent: config.accent, motion: config.motion,
       exclude: (Array.isArray(config.exclude) ? config.exclude : config.exclude ? [config.exclude] : []).filter((x) => typeof x === "string" && SFCP_SEL.test(x)),
       excludeAsked: (Array.isArray(config.exclude) ? config.exclude : config.exclude ? [config.exclude] : []).filter((x) => typeof x === "string" && x.trim()).slice(0, 50) };   // as written, to say when an entity of the list does not exist
-    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" }); if (!this._eye) this._eye = SFLook.card(this);
     this._res = null; this._err = null; this._render();
     if (this._hass && this.isConnected) this._scan();
   }
@@ -42,8 +42,9 @@ class SfCopilotCard extends HTMLElement {
     if (sig !== this._lastSig) { this._lastSig = sig; this._render(); this._loadSince(); }
   }
   get hass() { return this._hass; }
-  connectedCallback() { this._css = null; if (this._hass && this._config && !this._res && !this._busy) this._scan(); this._render(); }
-  disconnectedCallback() { if (this._armT) { clearTimeout(this._armT); this._armT = null; } this._armed = null; }
+  _sfShared() { this._lastSig = null; if (this._hass) this.hass = this._hass; }   // the look of all the SF cards has changed (src/01-look.js)
+  connectedCallback() { this._css = null; if (this._eye) this._eye.join(); if (this._hass && this._config && !this._res && !this._busy) this._scan(); this._render(); }
+  disconnectedCallback() { if (this._eye) this._eye.leave(); if (this._armT) { clearTimeout(this._armT); this._armT = null; } this._armed = null; }
   getCardSize() { return 6; }
   getGridOptions() { return { columns: 12, rows: "auto", min_columns: 6 }; }
   // Every option has a default and the card needs no entity: the one-line configuration `type: custom:sf-copilot-card` is complete, so the stub adds nothing.
@@ -62,22 +63,20 @@ class SfCopilotCard extends HTMLElement {
     const f = s && s.attributes && s.attributes.friendly_name;
     return typeof f === "string" && f.trim() ? f.trim() : typeof alias === "string" && alias.trim() ? alias.trim() : String(id).split(".").pop().replace(/_/g, " ");
   }
-  // Look shared with SF-Cards: the card's own option wins, then the variable of the Home Assistant theme (--sf-theme, --sf-look, --sf-accent, --sf-motion).
+  // Look shared with SF-Cards: the colours and the style are read by src/01-look.js (the card, then the look of all the SF cards, then the Home Assistant theme). Here: the animations.
   _opt(k) {
     const own = this._config[k]; if (own !== undefined && own !== null && own !== "") return String(own).trim().toLowerCase();
     const th = this._hass && this._hass.themes;
     if (!this._css || this._css.th !== th) {   // read once per theme: getComputedStyle on every state change would be slow
       if (!this.isConnected) return ""; const cs = getComputedStyle(this.parentElement || this), o = { th };
-      for (const n of ["theme", "look", "accent", "motion"]) o[n] = cs.getPropertyValue("--sf-" + n).trim().replace(/['"]/g, "").toLowerCase(); this._css = o;
+      for (const n of ["motion"]) o[n] = cs.getPropertyValue("--sf-" + n).trim().replace(/['"]/g, "").toLowerCase(); this._css = o;
     }
     return this._css[k] || "";
   }
   _dress() {
-    const acc = this._opt("accent"), hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(acc), at = { theme: this._theme(), dir: this._lang === "ar" ? "rtl" : "ltr", look: this._opt("look") === "calm" ? "calm" : "", accent: ["amber", "green", "pink", "red"].includes(acc) ? acc : "", motion: ["off", "false", "none"].includes(this._opt("motion")) ? "off" : "" };
+    this._eye.paint(this._config, this._hass); const at = { dir: this._lang === "ar" ? "rtl" : "ltr", motion: ["off", "false", "none"].includes(this._opt("motion")) ? "off" : "" };
     for (const [k, v] of Object.entries(at)) if (v) { if (this.getAttribute(k) !== v) this.setAttribute(k, v); } else this.removeAttribute(k);
-    if (hex) { this.style.setProperty("--c", acc); this.style.setProperty("--c-rgb", (hex[1].length === 3 ? [...hex[1]].map((x) => x + x) : hex[1].match(/../g)).map((x) => parseInt(x, 16)).join(" ")); } else { this.style.removeProperty("--c"); this.style.removeProperty("--c-rgb"); }
   }
-  _theme() { const t = this._opt("theme"); return t === "light" ? "light" : t === "dark" ? "dark" : this._hass && this._hass.themes && this._hass.themes.darkMode === false ? "light" : "dark"; }
   // Automations already made from a proposal: their ids carry the proposal id.
   _made() {
     const out = {}; if (!this._hass) return out;
@@ -87,7 +86,7 @@ class SfCopilotCard extends HTMLElement {
     }
     return out;
   }
-  _sig() { if (!this._hass) return ""; const m = this._made(); return [this._lang, this._theme(), this._opt("look"), this._opt("accent"), this._opt("motion"), this._admin(), !!this._hass.user, JSON.stringify(m)].join("|"); }
+  _sig() { if (!this._hass) return ""; const m = this._made(); return [this._lang, this._eye.hass(this._config, this._hass), this._opt("motion"), this._admin(), !!this._hass.user, JSON.stringify(m)].join("|"); }
 
   // Fail closed: only an explicit is_admin === true is an administrator. (This only decides what the card SHOWS: Home Assistant itself
   // refuses config/automation/config to non-administrators, @require_admin on GET, POST and DELETE.)
@@ -357,7 +356,7 @@ class SfCopilotCard extends HTMLElement {
       body += `<div class="foot">${notes.join("")}</div>`;
     }
     const sub = this._res ? this._esc(this._t("sub", { d: Math.min(this._config.days, this._res.stats.days + 1), n: this._res.stats.actions })) : "";
-    const html = `<style>${SFCP_CSS}</style><div class="hud"><i class="c tl"></i><i class="c br"></i>${head(sub)}${body}</div>`;
+    const html = `<style>${SFCP_CSS}${this.getAttribute("look") === "glass" ? SFLook.css : ""}</style><div class="hud"><i class="c tl"></i><i class="c br"></i>${head(sub)}${body}</div>`;
     if (html === this._html) return;
     // keep the open "show the automation" panels across re-renders
     const open = new Set([...this.shadowRoot.querySelectorAll("details[open]")].map((d) => d.closest(".p") && d.closest(".p").querySelector("[data-id]") && d.closest(".p").querySelector("[data-id]").dataset.id).filter(Boolean));

@@ -1,15 +1,18 @@
 /* ===================================================================== KIT */
 // Look of the card: the SF palette (dark, light) as custom properties on :host, so that every colour below is a token (test/lint.js).
 const SFCP_CSS = `
-  :host { display:block; --c:#00e5ff; --c-rgb:0 229 255; --a:#ffb300; --a-rgb:255 179 0; --g:#2bff88; --r:#ff4d6a; --tx:#cfefff; --dim:#7fa3bd; --st:#fff;
-    --b0:#0d2440; --b1:#06101d; --b2:#03080f; --on:#03080f; }
-  :host([theme="light"]) { --c:#006f84; --c-rgb:0 111 132; --a:#9a5700; --a-rgb:154 87 0; --g:#08783f; --r:#c8173d; --tx:#1c3a4e; --dim:#37536a; --st:#04141f;
-    --b0:#fbfdff; --b1:#eef5fb; --b2:#e2edf6; --on:#fff; }
+  /* The palette is the one of all the SF cards (src/01-look.js); short names are used below. */
+  :host { display:block; --sf-cyan:#00e5ff; --sf-amber:#ffb300; --sf-green:#2bff88; --sf-red:#ff4d6a; --sf-pink:#ff4fd8; --sf-text:#cfefff; --sf-dim:#7fa3bd; --sf-strong:#fff; --sf-bg0:#0d2440; --sf-bg1:#06101d; --sf-bg2:#03080f; --sf-on-accent:#03080f;
+    --sf-cyan-rgb:0 229 255; --sf-amber-rgb:255 179 0; --sf-green-rgb:43 255 136; --sf-red-rgb:255 77 106; --sf-pink-rgb:255 79 216; }
+  :host([theme="light"]) { --sf-cyan:#006f84; --sf-amber:#9a5700; --sf-green:#08783f; --sf-red:#c8173d; --sf-pink:#a80f78; --sf-text:#1c3a4e; --sf-dim:#37536a; --sf-strong:#04141f; --sf-bg0:#fbfdff; --sf-bg1:#eef5fb; --sf-bg2:#e2edf6; --sf-on-accent:#fff;
+    --sf-cyan-rgb:0 111 132; --sf-amber-rgb:154 87 0; --sf-green-rgb:8 120 63; --sf-red-rgb:200 23 61; --sf-pink-rgb:168 15 120; }
+  :host { --c:var(--sf-cyan); --c-rgb:var(--sf-cyan-rgb); --a:var(--sf-amber); --a-rgb:var(--sf-amber-rgb); --g:var(--sf-green); --r:var(--sf-red); --tx:var(--sf-text); --dim:var(--sf-dim); --st:var(--sf-strong);
+    --b0:var(--sf-bg0); --b1:var(--sf-bg1); --b2:var(--sf-bg2); --on:var(--sf-on-accent); }
   .hud { position:relative; overflow:hidden; box-sizing:border-box; border-radius:14px; padding:16px 18px 18px; color:var(--tx);
     background:radial-gradient(ellipse at 50% -20%, var(--b0) 0%, var(--b1) 60%, var(--b2) 100%); border:1px solid rgb(var(--c-rgb) / .22);
     font-family:'B612 Mono', ui-monospace, monospace; font-size:13px; box-shadow:inset 0 0 40px rgb(var(--c-rgb) / .06), 0 0 22px rgb(var(--c-rgb) / .07); }
-  :host([accent="amber"]) { --c:var(--a); --c-rgb:var(--a-rgb); } :host([accent="green"]) { --c:var(--g); --c-rgb:43 255 136; } :host([accent="pink"]) { --c:#ff4fd8; --c-rgb:255 79 216; } :host([accent="red"]) { --c:var(--r); --c-rgb:255 77 106; }
-  :host([theme="light"][accent="green"]) { --c-rgb:8 120 63; } :host([theme="light"][accent="pink"]) { --c:#a80f78; --c-rgb:168 15 120; } :host([theme="light"][accent="red"]) { --c-rgb:200 23 61; }
+  :host([accent="amber"]) { --sf-cyan:var(--sf-amber); --sf-cyan-rgb:var(--sf-amber-rgb); } :host([accent="green"]) { --sf-cyan:var(--sf-green); --sf-cyan-rgb:var(--sf-green-rgb); }
+  :host([accent="pink"]) { --sf-cyan:var(--sf-pink); --sf-cyan-rgb:var(--sf-pink-rgb); } :host([accent="red"]) { --sf-cyan:var(--sf-red); --sf-cyan-rgb:var(--sf-red-rgb); }
   :host([look="calm"]) .hud { background:var(--b1); box-shadow:none; } :host([look="calm"]) .c { display:none; } :host([look="calm"]) .head { letter-spacing:.12em; color:var(--tx); text-shadow:none; } :host([look="calm"]) .strip i.hit { box-shadow:none; }
   :host([motion="off"]) * { animation:none !important; transition:none !important; }
   .c { position:absolute; width:14px; height:14px; border:0 solid var(--c); opacity:.8; }

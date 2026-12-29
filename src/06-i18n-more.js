@@ -30,7 +30,7 @@ Object.assign(SFCP_T, {
     autosInfo: "Duplicados: {n} automatizaciones leídas, {s} ilegibles (escritas en YAML, sin id o con error): solo se señalan si Home Assistant las relaciona con la entidad.",
     ago_now: "ahora mismo", ago_min: "hace {n} min", ago_h: "hace {n} h", ago_d: "hace {n} d",
     excludeMissing: "Entidad no encontrada: {id} (opción «exclude»: no se excluirá)",
-    ed_days: "Días de historial analizados", ed_max: "Propuestas mostradas", ed_exclude: "Entidades que nunca se proponen", ed_physical: "Contar las acciones sin contexto (interruptores de pared…)", ed_trial_days: "Días de prueba antes de crear", ed_theme: "Tema", ed_auto: "Automático", ed_dark: "Oscuro", ed_light: "Claro",
+    ed_days: "Días de historial analizados", ed_max: "Propuestas mostradas", ed_exclude: "Entidades que nunca se proponen", ed_physical: "Contar las acciones sin contexto (interruptores de pared…)", ed_trial_days: "Días de prueba antes de crear",
     ed_help_days: "De 7 a 60. Cuanto más largo, más lenta la lectura.", ed_help_physical: "Actívalo solo si tus interruptores de pared no tienen contexto en Home Assistant.", ed_help_trial_days: "De 1 a 30. Solo se puede crear de verdad después de esta prueba.", ed_help_exclude: "Estas entidades nunca se propondrán.",
   },
   de: {
@@ -63,7 +63,7 @@ Object.assign(SFCP_T, {
     autosInfo: "Duplikate: {n} Automationen gelesen, {s} nicht lesbar (in YAML geschrieben, ohne ID oder fehlerhaft): nur gemeldet, wenn Home Assistant sie mit der Entität verknüpft.",
     ago_now: "gerade eben", ago_min: "vor {n} min", ago_h: "vor {n} h", ago_d: "vor {n} T",
     excludeMissing: "Entität nicht gefunden: {id} (Option „exclude“: wird nicht ausgeschlossen)",
-    ed_days: "Analysierte Tage im Verlauf", ed_max: "Angezeigte Vorschläge", ed_exclude: "Nie vorzuschlagende Entitäten", ed_physical: "Aktionen ohne Kontext zählen (Wandschalter…)", ed_trial_days: "Tage Probelauf vor dem Erstellen", ed_theme: "Design", ed_auto: "Automatisch", ed_dark: "Dunkel", ed_light: "Hell",
+    ed_days: "Analysierte Tage im Verlauf", ed_max: "Angezeigte Vorschläge", ed_exclude: "Nie vorzuschlagende Entitäten", ed_physical: "Aktionen ohne Kontext zählen (Wandschalter…)", ed_trial_days: "Tage Probelauf vor dem Erstellen",
     ed_help_days: "7 bis 60. Je länger, desto langsamer das Lesen.", ed_help_physical: "Nur einschalten, wenn deine Wandschalter in Home Assistant keinen Kontext haben.", ed_help_trial_days: "1 bis 30. Wirklich erstellen geht erst nach diesem Probelauf.", ed_help_exclude: "Diese Entitäten werden nie vorgeschlagen.",
   },
   nl: {
@@ -96,7 +96,7 @@ Object.assign(SFCP_T, {
     autosInfo: "Dubbelen: {n} automatiseringen gelezen, {s} onleesbaar (in YAML geschreven, zonder id of met een fout): alleen gemeld als Home Assistant ze aan de entiteit koppelt.",
     ago_now: "zojuist", ago_min: "{n} min geleden", ago_h: "{n} u geleden", ago_d: "{n} d geleden",
     excludeMissing: "Entiteit niet gevonden: {id} (optie “exclude”: wordt niet uitgesloten)",
-    ed_days: "Geanalyseerde dagen geschiedenis", ed_max: "Getoonde voorstellen", ed_exclude: "Entiteiten die nooit worden voorgesteld", ed_physical: "Acties zonder context meetellen (wandschakelaars…)", ed_trial_days: "Dagen proefdraaien vóór het maken", ed_theme: "Thema", ed_auto: "Automatisch", ed_dark: "Donker", ed_light: "Licht",
+    ed_days: "Geanalyseerde dagen geschiedenis", ed_max: "Getoonde voorstellen", ed_exclude: "Entiteiten die nooit worden voorgesteld", ed_physical: "Acties zonder context meetellen (wandschakelaars…)", ed_trial_days: "Dagen proefdraaien vóór het maken",
     ed_help_days: "7 tot 60. Hoe langer, hoe trager het lezen.", ed_help_physical: "Alleen inschakelen als je wandschakelaars geen context hebben in Home Assistant.", ed_help_trial_days: "1 tot 30. Echt maken kan pas na deze proef.", ed_help_exclude: "Deze entiteiten worden nooit voorgesteld.",
   },
   it: {
@@ -129,7 +129,7 @@ Object.assign(SFCP_T, {
     autosInfo: "Doppioni: {n} automazioni lette, {s} illeggibili (scritte in YAML, senza id o con errore): segnalate solo se Home Assistant le collega all'entità.",
     ago_now: "proprio ora", ago_min: "{n} min fa", ago_h: "{n} h fa", ago_d: "{n} g fa",
     excludeMissing: "Entità non trovata: {id} (opzione «exclude»: non sarà esclusa)",
-    ed_days: "Giorni di storico analizzati", ed_max: "Proposte mostrate", ed_exclude: "Entità da non proporre mai", ed_physical: "Conta le azioni senza contesto (interruttori a muro…)", ed_trial_days: "Giorni di prova prima di creare", ed_theme: "Tema", ed_auto: "Automatico", ed_dark: "Scuro", ed_light: "Chiaro",
+    ed_days: "Giorni di storico analizzati", ed_max: "Proposte mostrate", ed_exclude: "Entità da non proporre mai", ed_physical: "Conta le azioni senza contesto (interruttori a muro…)", ed_trial_days: "Giorni di prova prima di creare",
     ed_help_days: "Da 7 a 60. Più è lungo, più la lettura è lenta.", ed_help_physical: "Attivalo solo se i tuoi interruttori a muro non hanno contesto in Home Assistant.", ed_help_trial_days: "Da 1 a 30. Si può creare davvero solo dopo questa prova.", ed_help_exclude: "Queste entità non saranno mai proposte.",
   },
   pt: {
@@ -162,7 +162,7 @@ Object.assign(SFCP_T, {
     autosInfo: "Duplicados: {n} automatizações lidas, {s} ilegíveis (escritas em YAML, sem id ou com erro): só assinaladas se o Home Assistant as ligar à entidade.",
     ago_now: "agora mesmo", ago_min: "há {n} min", ago_h: "há {n} h", ago_d: "há {n} d",
     excludeMissing: "Entidade não encontrada: {id} (opção «exclude»: não será excluída)",
-    ed_days: "Dias de histórico analisados", ed_max: "Propostas mostradas", ed_exclude: "Entidades a nunca propor", ed_physical: "Contar as ações sem contexto (interruptores de parede…)", ed_trial_days: "Dias de teste antes de criar", ed_theme: "Tema", ed_auto: "Automático", ed_dark: "Escuro", ed_light: "Claro",
+    ed_days: "Dias de histórico analisados", ed_max: "Propostas mostradas", ed_exclude: "Entidades a nunca propor", ed_physical: "Contar as ações sem contexto (interruptores de parede…)", ed_trial_days: "Dias de teste antes de criar",
     ed_help_days: "7 a 60. Quanto mais longo, mais lenta a leitura.", ed_help_physical: "Ligue só se os seus interruptores de parede não tiverem contexto no Home Assistant.", ed_help_trial_days: "1 a 30. Só se pode criar a sério depois deste teste.", ed_help_exclude: "Estas entidades nunca serão propostas.",
   },
   pl: {
@@ -195,7 +195,7 @@ Object.assign(SFCP_T, {
     autosInfo: "Duplikaty: odczytane automatyzacje: {n}, nieczytelne: {s} (zapisane w YAML, bez id lub z błędem): zgłaszane tylko, gdy Home Assistant wiąże je z encją.",
     ago_now: "przed chwilą", ago_min: "{n} min temu", ago_h: "{n} h temu", ago_d: "{n} d temu",
     excludeMissing: "Nie znaleziono encji: {id} (opcja „exclude”: nie zostanie wykluczona)",
-    ed_days: "Analizowane dni historii", ed_max: "Liczba propozycji", ed_exclude: "Encje, których nie proponować", ed_physical: "Licz działania bez kontekstu (przełączniki ścienne…)", ed_trial_days: "Dni próby przed utworzeniem", ed_theme: "Motyw", ed_auto: "Automatyczny", ed_dark: "Ciemny", ed_light: "Jasny",
+    ed_days: "Analizowane dni historii", ed_max: "Liczba propozycji", ed_exclude: "Encje, których nie proponować", ed_physical: "Licz działania bez kontekstu (przełączniki ścienne…)", ed_trial_days: "Dni próby przed utworzeniem",
     ed_help_days: "Od 7 do 60. Im dłużej, tym wolniejszy odczyt.", ed_help_physical: "Włącz tylko, jeśli przełączniki ścienne nie mają kontekstu w Home Assistant.", ed_help_trial_days: "Od 1 do 30. Utworzenie naprawdę jest możliwe dopiero po tej próbie.", ed_help_exclude: "Te encje nigdy nie będą proponowane.",
   },
   ru: {
@@ -228,7 +228,7 @@ Object.assign(SFCP_T, {
     autosInfo: "Дубликаты: прочитано автоматизаций: {n}, не читаются: {s} (написаны в YAML, без id или с ошибкой): отмечаются, только если Home Assistant связывает их с объектом.",
     ago_now: "только что", ago_min: "{n} мин назад", ago_h: "{n} ч назад", ago_d: "{n} дн. назад",
     excludeMissing: "Объект не найден: {id} (параметр «exclude»: исключён не будет)",
-    ed_days: "Анализируемые дни истории", ed_max: "Сколько предложений показывать", ed_exclude: "Объекты, которые не предлагать", ed_physical: "Учитывать действия без контекста (настенные выключатели…)", ed_trial_days: "Дней пробы до создания", ed_theme: "Тема", ed_auto: "Автоматически", ed_dark: "Тёмная", ed_light: "Светлая",
+    ed_days: "Анализируемые дни истории", ed_max: "Сколько предложений показывать", ed_exclude: "Объекты, которые не предлагать", ed_physical: "Учитывать действия без контекста (настенные выключатели…)", ed_trial_days: "Дней пробы до создания",
     ed_help_days: "От 7 до 60. Чем дольше, тем медленнее чтение.", ed_help_physical: "Включайте, только если настенные выключатели не имеют контекста в Home Assistant.", ed_help_trial_days: "От 1 до 30. Создать по-настоящему можно только после этой пробы.", ed_help_exclude: "Эти объекты никогда не будут предложены.",
   },
   zh: {
@@ -261,7 +261,7 @@ Object.assign(SFCP_T, {
     autosInfo: "重复检查：已读取 {n} 个自动化，{s} 个无法读取（以 YAML 编写、没有 id 或出错）：仅当 Home Assistant 将其与实体关联时才提示。",
     ago_now: "刚刚", ago_min: "{n} 分钟前", ago_h: "{n} 小时前", ago_d: "{n} 天前",
     excludeMissing: "未找到实体：{id}（“exclude”选项：不会被排除）",
-    ed_days: "分析的历史天数", ed_max: "显示的建议数", ed_exclude: "永不建议的实体", ed_physical: "计入无上下文的操作（墙壁开关…）", ed_trial_days: "创建前的试运行天数", ed_theme: "主题", ed_auto: "自动", ed_dark: "深色", ed_light: "浅色",
+    ed_days: "分析的历史天数", ed_max: "显示的建议数", ed_exclude: "永不建议的实体", ed_physical: "计入无上下文的操作（墙壁开关…）", ed_trial_days: "创建前的试运行天数",
     ed_help_days: "7 到 60。时间越长，读取越慢。", ed_help_physical: "仅当墙壁开关在 Home Assistant 中没有上下文时才开启。", ed_help_trial_days: "1 到 30。只有试运行后才能正式创建。", ed_help_exclude: "这些实体永远不会被建议。",
   },
   ar: {
@@ -294,7 +294,7 @@ Object.assign(SFCP_T, {
     autosInfo: "التكرارات: قُرئت {n} أتمتة، و{s} غير مقروءة (مكتوبة بـ YAML أو بلا معرّف أو بها خطأ): لا يُشار إليها إلا إذا ربطها Home Assistant بالكيان.",
     ago_now: "الآن", ago_min: "قبل {n} د", ago_h: "قبل {n} س", ago_d: "قبل {n} ي",
     excludeMissing: "الكيان غير موجود: {id} (الخيار «exclude»: لن يُستبعد)",
-    ed_days: "أيام السجل المحللة", ed_max: "الاقتراحات المعروضة", ed_exclude: "كيانات لا تُقترح أبدًا", ed_physical: "احتساب الإجراءات بلا سياق (المفاتيح الجدارية…)", ed_trial_days: "أيام التجربة قبل الإنشاء", ed_theme: "المظهر", ed_auto: "تلقائي", ed_dark: "داكن", ed_light: "فاتح",
+    ed_days: "أيام السجل المحللة", ed_max: "الاقتراحات المعروضة", ed_exclude: "كيانات لا تُقترح أبدًا", ed_physical: "احتساب الإجراءات بلا سياق (المفاتيح الجدارية…)", ed_trial_days: "أيام التجربة قبل الإنشاء",
     ed_help_days: "من 7 إلى 60. كلما طالت المدة كانت القراءة أبطأ.", ed_help_physical: "فعّله فقط إذا كانت مفاتيحك الجدارية بلا سياق في Home Assistant.", ed_help_trial_days: "من 1 إلى 30. لا يمكن الإنشاء الفعلي إلا بعد هذه التجربة.", ed_help_exclude: "لن تُقترح هذه الكيانات أبدًا.",
   },
 });

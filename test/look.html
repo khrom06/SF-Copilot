@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Colours and style shared with SF-Cards (src/01-look.js): this file is the same in every SF card repository; the cards to try are in test/look-cases.js.
+     Run by run.sh in headless Chrome; writes its verdict (JSON) into #result. -->
+<body>
+<script>
+class FakeIcon extends HTMLElement {} customElements.define("ha-icon", FakeIcon);
+class FakeForm extends HTMLElement {} customElements.define("ha-form", FakeForm);
+window.requestAnimationFrame = (f) => setTimeout(f, 0); window.__SF_TEST = true; localStorage.removeItem("sf_theme");
+window.loadCardHelpers = async () => ({ createCardElement: async () => document.createElement("div") });
+</script>
+<script src="look-cases.js"></script>
+<script>document.write('<script src="../dist/' + LOOK.file + '"><\/script>');</script>
+<script>
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), fails = []; let checks = 0;
+const need = (c, m) => { checks++; if (!c) fails.push(m); }, eq = (a, b, m) => need(a === b, `${m}: got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
+const conn = { subs: 0, value: null, cbs: new Set(), subscribeMessage(cb, m) { if (!m || m.type !== "frontend/subscribe_system_data") return Promise.resolve(() => {}); conn.subs++; conn.cbs.add(cb); cb({ value: conn.value }); return Promise.resolve(() => { conn.subs--; conn.cbs.delete(cb); }); }, push(v) { conn.value = v; conn.cbs.forEach((f) => f({ value: v })); } };
+const hass = (o = {}) => ({ states: LOOK.states || {}, entities: {}, devices: {}, areas: {}, locale: { language: "en" }, language: "en", config: { time_zone: "UTC" }, user: { id: "u", is_admin: o.admin !== false }, themes: { darkMode: o.dark !== false, theme: "default", themes: {} }, connection: conn,
+  callWS: (m) => { if (m.type === "frontend/set_system_data") { conn.push(m.value); } return Promise.resolve(m.type && /list|events/.test(m.type) ? [] : {}); }, callApi: () => Promise.reject(new Error("no api")), callService: () => Promise.resolve(), formatEntityState: (s) => s.state });
+const mount = async (tag, cfg, h, parent) => { const e = document.createElement(tag); e.setConfig({ type: "custom:" + tag, ...cfg }); (parent || document.body).append(e); e.hass = h || hass(); await wait(40); return e; };
+const v = (e, n) => getComputedStyle(e).getPropertyValue("--sf-" + n).trim(), at = (e) => ["theme", "look", "glass"].map((k) => e.getAttribute(k) || "").join("/"), hud = (e) => getComputedStyle(e.shadowRoot.querySelector(".hud"));
+(async () => { try {
+  for (const [tag, cfg] of LOOK.cards) {
+    const T = (m) => tag + ": " + m; conn.push(null); if (window.__sfTheme) window.__sfTheme.set(null);
+    eq(customElements.get(tag).sfLook, 1, T("told to the popups of SF-Cards"));
+    // --- nothing chosen: as before, day and night of Home Assistant
+    const e = await mount(tag, cfg); eq(at(e), "dark//", T("nothing chosen, night")); e.hass = hass({ dark: false }); await wait(40); eq(at(e), "light//", T("nothing chosen, day")); e.hass = hass(); await wait(40); eq(e.style.length, 0, T("nothing written on the card"));
+    // --- the look of all the cards, seen without reloading, and nothing left afterwards
+    conn.push({ v: 1, theme: "custom", background: "#1b1030", accent: "#ff8a3d" }); await wait(60); eq(v(e, "bg1") + v(e, "cyan"), "#1b1030#ff8a3d", T("colours of all the cards")); need(!hud(e).backgroundImage.includes("6, 16, 29"), T("the card is drawn with these colours"));
+    conn.push({ v: 1, theme: "light" }); await wait(60); eq(at(e) + v(e, "bg0"), "light//#fbfdff", T("light for all the cards"));
+    for (const [lv, blur] of [["frosted", 26], ["balanced", 14], ["clear", 4]]) for (const theme of ["dark", "light"]) { conn.push({ v: 1, look: "glass", glass: lv, theme }); await wait(60); eq(at(e), theme + "/glass/" + lv, T("glass for all the cards")); need(hud(e).backdropFilter.includes(`blur(${blur}px)`), T("glass, blur: " + hud(e).backdropFilter)); }
+    // --- under the glass, nothing large stays opaque
+    for (const n of e.shadowRoot.querySelectorAll(".hud, .hud *")) { const s = getComputedStyle(n), r = n.getBoundingClientRect(), m = n.type !== "range" && /^rgb\(/.test(s.backgroundColor); if (m && r.width * r.height > 6000 && r.height > 20) need(false, T("opaque under the glass: " + n.localName + "." + n.className)); }
+    // --- what is written on the card wins
+    const own = await mount(tag, { ...cfg, look: "calm", theme: "dark" }); eq(at(own), "dark/calm/", T("the card's own style wins")); need(hud(own).backdropFilter === "none", T("calm: no glass")); own.remove();
+    const g = await mount(tag, { ...cfg, look: "glass", glass: "clear", theme: "custom", background: "#602020", accent: "#ffffff" }); eq(at(g), "dark/glass/clear", T("glass on one card")); need(v(g, "glass-rgb") !== "", T("glass with its own colour")); g.remove();
+    // --- on a glass panel of the same colour (a popup of SF-Cards), no second layer
+    { conn.push({ v: 1, look: "glass", glass: "balanced", theme: "dark" }); await wait(40); const box = document.createElement("div"); box.style.setProperty("--sf-in-glass", v(e, "glass-rgb").replace(/ /g, "-") + "-balanced"); document.body.append(box); const x = await mount(tag, cfg, hass(), box); need(x.hasAttribute("in-glass") && hud(x).backdropFilter === "none", T("in a glass popup")); box.remove(); }
+    conn.push(null); await wait(60); eq(e.style.length + at(e) + hud(e).backdropFilter, "0dark//none", T("removed: nothing left"));
+    // --- one subscription, given back
+    const b = await mount(tag, cfg); eq(conn.subs, 1, T("one subscription for all the cards")); e.remove(); b.remove(); await wait(40); eq(conn.subs, 0, T("subscription given back"));
+    // --- the editor
+    const ed = await customElements.get(tag).getConfigElement(), out = []; ed.addEventListener("config-changed", (ev) => out.push(ev.detail.config)); document.body.append(ed); const c0 = { type: "custom:" + tag, ...cfg, language: "en", keep: 7 }; ed.setConfig(c0); ed.hass = hass(); await wait(60);
+    const sec = () => [...ed.children, ...(ed.shadowRoot ? ed.shadowRoot.children : [])].find((n) => n.shadowRoot && n.shadowRoot.querySelector(".colors")), k = (id) => sec().shadowRoot.querySelector(`[data-k="${id}"]`);
+    need(sec(), T("editor: the section is there")); if (sec()) {
+      eq(out.length, 0, T("editor: opening writes nothing")); eq(sec().shadowRoot.querySelector("summary .t").textContent, "Colours and style", T("editor: title"));
+      k("sglass").click(); eq(JSON.stringify(out.at(-1)), JSON.stringify({ ...c0, look: "glass" }), T("editor: Glass, the rest untouched")); ed.setConfig(out.at(-1)); k("gclear").click(); eq(out.at(-1).glass, "clear", T("editor: transparency")); ed.setConfig(out.at(-1));
+      k("mlight").click(); eq(out.at(-1).theme, "light", T("editor: light")); ed.setConfig(out.at(-1)); const before = out.length; k("all").click(); await wait(30); eq(conn.value, null, T("editor: one press changes nothing")); k("all").click(); await wait(60);
+      eq(conn.value && conn.value.look + conn.value.glass + conn.value.theme, "glassclearlight", T("editor: for all the cards")); need(out.length > before && !("look" in out.at(-1)) && !("theme" in out.at(-1)) && out.at(-1).keep === 7, T("editor: this card then follows the others"));
+      k("undo").click(); await wait(60); eq(conn.value, null, T("editor: undone")); eq(out.at(-1).look, "glass", T("editor: undone, the card has its style again"));
+      ed.setConfig(c0); ed.hass = Object.assign(hass({ admin: false }), { locale: { language: "fr" }, language: "fr" }); ed.setConfig({ ...c0, language: undefined }); await wait(40); need(!k("all"), T("editor: not for a user who is not an administrator")); eq(sec().shadowRoot.querySelector("summary .t").textContent, "Couleurs et style", T("editor: in French"));
+      const form = [...ed.children, ...(ed.shadowRoot ? ed.shadowRoot.children : [])].find((n) => n.localName === "ha-form"); need(form && !JSON.stringify(form.schema).includes('"theme"'), T("editor: the theme is chosen in one place"));
+    }
+    ed.remove(); conn.push(null);
+  }
+  } catch (x) { fails.push("exception: " + (x.stack || x)); }
+  const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = JSON.stringify({ ok: !fails.length, checks, failures: fails }); document.body.append(pre);
+})();
+</script>

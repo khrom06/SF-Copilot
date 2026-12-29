@@ -192,7 +192,7 @@ Only administrators can create automations. Other users can only read the propos
 
 ## Options
 
-Most options are in the **visual editor** (card → ⋮ → Edit): days of history, proposals shown, days of dry run, entities never to propose, "physical" changes, theme. `allow` and `require_trial` are **YAML only, on purpose**: they relax the safety rules, so they stay a conscious act (the editor keeps them untouched when they are there, and never loses a key it does not show).
+Most options are in the **visual editor** (card → ⋮ → Edit): days of history, proposals shown, days of dry run, entities never to propose, "physical" changes, colours and style. `allow` and `require_trial` are **YAML only, on purpose**: they relax the safety rules, so they stay a conscious act (the editor keeps them untouched when they are there, and never loses a key it does not show).
 
 ```yaml
 type: custom:sf-copilot-card
@@ -204,13 +204,28 @@ physical: false     # true: changes with no context count as manual actions
 trial_days: 7       # days a dry run must have run before it can become real, 1 to 30
 require_trial: true # false: allow creating without a dry run (not recommended)
 allow: []           # unlock, open_cover, access: actions blocked by default (see above)
-theme: auto         # dark | light | auto
-# look: calm        # optional: no glow, no corner brackets
-# accent: amber     # optional: amber, green, pink, red or "#rrggbb"
+theme: auto         # see "Colours and style" below
 # motion: "off"     # optional: no animation
 ```
 
-To set them once for all the SF cards, add lines such as `sf-look: calm`, `sf-accent: amber` or `sf-motion: "off"` to your own Home Assistant theme file. `look`, `accent` and `motion` are not in the visual editor.
+**Colours and style.** Edit the card, open **Colours and style** at the top: dark, light, the colours of Home Assistant or your own two colours, and three styles (Neon, Calm, Glass). Nothing to write.
+
+<p align="center"><img src="assets/anim/styles.gif" alt="The same card in Neon, Calm, Glass and with chosen colours" width="420"></p>
+
+- **All your SF cards at once:** press **Use this look for all my SF cards** (administrators only), then press it again to confirm. SF Cards and the other SF projects follow too, once updated.
+- **One card only:** choose what you want and save. What is written on a card always wins.
+- **Glass** lets the background of the dashboard show through. It looks best with a background picture. If a tablet gets slow, choose **Calm**.
+
+In YAML, or in your own Home Assistant theme file (a line such as `sf-look: calm`):
+
+| Option | Theme variable | Values |
+|---|---|---|
+| `theme` | `--sf-theme` | `auto` (follows Home Assistant, what you get if you choose nothing), `dark`, `light`, `ha` (the colours of Home Assistant), `custom` (your colours) |
+| `background` | `--sf-background` | with `custom`: `"#rrggbb"` |
+| `accent` | `--sf-accent` | `cyan` (default), `amber`, `green`, `pink`, `red` or `"#rrggbb"` |
+| `look` | `--sf-look` | neon if you choose nothing, `calm` (no glow, no corner brackets), `glass` |
+| `glass` | `--sf-glass` | with `look: glass`: `frosted`, `balanced` (default), `clear` |
+| `motion` | `--sf-motion` | `"off"` stops every animation (your device's *reduce motion* setting is followed anyway). Not in the visual editor |
 
 ## Uninstall
 
