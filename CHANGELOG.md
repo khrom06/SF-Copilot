@@ -3,6 +3,8 @@
 Earlier versions (0.1.x, 0.2.0): see the [releases](https://github.com/khrom06/SF-Copilot/releases) and the git history.
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-29
 **Choose the colours and the style of the card, or of all your SF cards at once.**
 
 ### What you need to do
